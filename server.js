@@ -3,6 +3,7 @@ const express = require('express');
 const crypto = require('node:crypto');
 const bcrypt = require('bcrypt');
 const path = require('path');
+const fs = require('fs'); // <--- ДОБАВЛЕНО
 
 const { db, ready: dbReady } = require('./database');
 const { teacherDb, ready: teacherDbReady } = require('./teacherDatabase');
@@ -13,8 +14,14 @@ const port = Number(process.env.PORT || 3000);
 const saltRounds = 10;
 
 app.disable('x-powered-by');
-// Лимит увеличен: PDF в base64 раздувается на ~33%
 app.use(express.json({ limit: '20mb' }));
+
+// Создаем папку lectures, если её нет
+const LECTURES_DIR = path.join(__dirname, 'lectures');
+if (!fs.existsSync(LECTURES_DIR)) fs.mkdirSync(LECTURES_DIR);
+
+// Раздаём файлы из папки lectures
+app.use('/lectures', express.static(LECTURES_DIR));
 
 const limits = new Map();
 const SESSION_MS = 8 * 60 * 60 * 1000;
@@ -49,7 +56,6 @@ function requireAuth(allowedRoles) {
 const requireStudent = requireAuth(['student']);
 const requireTeacher = requireAuth(['teacher']);
 
-// ===== Миграция: добавляем колонки для PDF-лекций =====
 async function ensureLectureColumns() {
     const cols = ['file_data', 'file_name', 'file_type'];
     for (const col of cols) {
@@ -58,11 +64,11 @@ async function ensureLectureColumns() {
     }
 }
 
-// ===== Хелперы доступа к активностям =====
 async function getStudentMeta(userId) {
     const { rows } = await db.execute({ sql: 'SELECT course, semester, group_label FROM students WHERE id = ?', args: [userId] });
     return rows[0] || null;
 }
+
 async function getActivityForStudent(userId, activityId) {
     const meta = await getStudentMeta(userId);
     if (!meta) return null;
@@ -200,7 +206,7 @@ app.post('/api/teacher/change-password', requireTeacher, async (req, res) => {
     res.json({ message: 'Пароль обновлён' });
 });
 
-// ========== СТУДЕНТЫ (ДЛЯ ПРЕПОДАВАТЕЛЯ) ==========
+// ========== СТУДЕНТЫ ==========
 app.get('/api/teacher/students', requireTeacher, async (req, res) => {
     const { rows } = await db.execute({ sql: 'SELECT * FROM students ORDER BY course, semester, username', args: [] });
     res.json({ students: rows });
@@ -234,11 +240,10 @@ app.post('/api/teacher/students/cleanup', requireTeacher, async (req, res) => {
 });
 
 // ========== ЛЕКЦИИ ==========
-// Список — БЕЗ file_data (тяжело), но с флагом has_file
 app.get('/api/lectures', requireAuth(['student', 'teacher']), async (req, res) => {
     const { course, semester } = req.query;
     let sql = `SELECT id, course, semester, title, content, file_name, file_type,
-                      CASE WHEN file_data IS NOT NULL THEN 1 ELSE 0 END AS has_file
+                      CASE WHEN file_name IS NOT NULL THEN 1 ELSE 0 END AS has_file
                FROM lectures`, args = [];
     if (course && semester) { sql += ' WHERE course = ? AND semester = ?'; args = [Number(course), Number(semester)]; }
     sql += ' ORDER BY id DESC';
@@ -246,11 +251,17 @@ app.get('/api/lectures', requireAuth(['student', 'teacher']), async (req, res) =
     res.json(rows);
 });
 
-// Детали лекции — с file_data, для просмотра/скачивания
+// НОВЫЙ РОУТ: Получить список PDF-файлов из папки
+app.get('/api/teacher/lectures/files', requireTeacher, (req, res) => {
+    try {
+        const files = fs.readdirSync(LECTURES_DIR).filter(f => f.toLowerCase().endsWith('.pdf'));
+        res.json(files);
+    } catch (e) { res.json([]); }
+});
+
 app.get('/api/lectures/:id', requireAuth(['student', 'teacher']), async (req, res) => {
     const { rows } = await db.execute({ sql: 'SELECT * FROM lectures WHERE id = ?', args: [Number(req.params.id)] });
     if (!rows[0]) return res.status(404).json({ message: 'Не найдено' });
-    // Студент может смотреть только лекции своего курса/семестра
     if (req.userRole === 'student') {
         const meta = await getStudentMeta(req.userId);
         if (!meta || Number(rows[0].course) !== Number(meta.course) || Number(rows[0].semester) !== Number(meta.semester)) {
@@ -261,18 +272,24 @@ app.get('/api/lectures/:id', requireAuth(['student', 'teacher']), async (req, re
 });
 
 app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
-    const { course, semester, title, content, fileData, fileName, fileType } = req.body;
+    // Теперь принимаем fileName вместо fileData
+    const { course, semester, title, content, fileName } = req.body;
     if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
-    // Должен быть либо текст, либо файл
-    if ((!content || !String(content).trim()) && !fileData) {
-        return res.status(400).json({ message: 'Добавьте текст лекции или PDF-файл' });
+    
+    if ((!content || !String(content).trim()) && !fileName) {
+        return res.status(400).json({ message: 'Добавьте текст лекции или выберите PDF-файл' });
     }
-    // ИСПРАВЛЕНИЕ: content || '' вместо content || null, чтобы не падало на NOT NULL
+
+    // Проверяем, существует ли файл физически в папке
+    if (fileName && !fs.existsSync(path.join(LECTURES_DIR, fileName))) {
+        return res.status(400).json({ message: 'Файл не найден в папке lectures' });
+    }
+
     await db.execute({
-        sql: 'INSERT INTO lectures (course, semester, title, content, file_data, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        sql: 'INSERT INTO lectures (course, semester, title, content, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?)',
         args: [
             Number(course), Number(semester), String(title).trim(), content || '',
-            fileData || null, fileName || null, fileType || null
+            fileName || null, fileName ? 'application/pdf' : null
         ]
     });
     res.json({ message: 'OK' });
@@ -324,7 +341,6 @@ app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
     if (type === 'cipher' && !(c === 3 && s === 1)) {
         return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
     }
-    // ИСПРАВЛЕНИЕ: description || '' чтобы избежать NOT NULL (если такое ограничение есть)
     await db.execute({
         sql: 'INSERT INTO activities (course, semester, type, title, description, xp, file_data, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         args: [c, s, type, title, description || '', Number(xp) || 10, fileData || null, fileName || null, fileType || null]

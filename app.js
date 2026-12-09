@@ -1,3 +1,8 @@
+// ============ НАСТРОЙКА PDF.JS ============
+if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
 // ============ СОСТОЯНИЕ ============
 let state = {
     currentPage: 'login',
@@ -257,7 +262,6 @@ function renderMaterialsPage() {
                 </div>
             </div>
 
-            <!-- ТЕОРИЯ (карточки-плитки) -->
             <div class="mb-12">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-9 h-9 rounded-lg bg-mint-100 flex items-center justify-center"><i class="fas fa-book text-mint-600"></i></div>
@@ -268,7 +272,6 @@ function renderMaterialsPage() {
                 </div>
             </div>
 
-            <!-- АКТИВНОСТИ -->
             <div>
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-9 h-9 rounded-lg bg-peach-100 flex items-center justify-center"><i class="fas fa-tasks text-peach-600"></i></div>
@@ -316,7 +319,6 @@ async function loadMaterials() {
         if (heroXp) heroXp.textContent = `${state.experience} XP`;
     }
 
-    // ===== ЛЕКЦИИ (карточки-плитки) =====
     const lecContainer = document.getElementById('lecturesList');
     if (lecContainer) {
         if (!lecRes.ok || !lecRes.data.length) {
@@ -354,46 +356,40 @@ async function openLecture(id) {
     const { ok, data } = await api(`/api/lectures/${id}`);
     if (!ok) { alert('Не удалось загрузить лекцию'); return; }
 
-    // Если файла нет — покажем текст в модалке
-    if (!data.file_data) {
-        showLectureModal(data.title, null, data.content || 'Файл не прикреплён', data.file_name);
-        return;
+    if (data.file_name) {
+        // Формируем прямую ссылку на файл в папке lectures
+        const fileUrl = `/lectures/${encodeURIComponent(data.file_name)}`;
+        showLectureModal(data.title, fileUrl, null, data.file_name);
+    } else {
+        showLectureModal(data.title, null, data.content || 'Без текста', null);
     }
-
-    // base64 -> Blob
-    let blob;
-    try {
-        const byteChars = atob(data.file_data);
-        const bytes = new Uint8Array(byteChars.length);
-        for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
-        blob = new Blob([bytes], { type: data.file_type || 'application/pdf' });
-    } catch (e) {
-        alert('Ошибка чтения файла');
-        return;
-    }
-    const url = URL.createObjectURL(blob);
-    showLectureModal(data.title, url, null, data.file_name);
 }
 
-// ===== Модалка с PDF =====
-function showLectureModal(title, blobUrl, textContent, fileName) {
-    closeLectureModal(); // если уже открыта
+// ===== Модалка =====
+function showLectureModal(title, pdfUrl, textContent, fileName) {
+    closeLectureModal();
 
     const modal = document.createElement('div');
     modal.id = 'lectureModal';
 
-    const bodyHtml = blobUrl
-        ? `<iframe src="${blobUrl}" class="flex-1 w-full bg-sand-50" frameborder="0"></iframe>`
+    const bodyHtml = pdfUrl
+        ? `<div id="pdfContainer" class="flex-1 w-full bg-sand-100 overflow-auto p-4 sm:p-8 flex flex-col items-center gap-6 relative">
+             <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-10" id="pdfLoader">
+                 <div class="bg-white/90 backdrop-blur px-4 py-3 rounded-xl shadow-sm text-ink font-medium flex items-center gap-2">
+                     <i class="fas fa-spinner fa-spin text-peach-500"></i> Загрузка лекции...
+                 </div>
+             </div>
+           </div>`
         : `<div class="flex-1 overflow-auto p-6"><p class="text-ink whitespace-pre-wrap leading-relaxed">${escapeHtml(textContent)}</p></div>`;
 
-    const actionsHtml = blobUrl ? `
-        <a href="${blobUrl}" download="${escapeHtml(fileName || 'lecture.pdf')}" class="px-3 py-1.5 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-download mr-1"></i>Скачать</a>
-        <a href="${blobUrl}" target="_blank" rel="noopener" class="px-3 py-1.5 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-external-link-alt mr-1"></i>В новой вкладке</a>
+    const actionsHtml = pdfUrl ? `
+        <a href="${pdfUrl}" download="${escapeHtml(fileName || 'lecture.pdf')}" class="px-3 py-1.5 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-download mr-1"></i>Скачать</a>
+        <a href="${pdfUrl}" target="_blank" rel="noopener" class="px-3 py-1.5 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-external-link-alt mr-1"></i>В новой вкладке</a>
     ` : '';
 
     modal.innerHTML = `
         <div class="fixed inset-0 z-[100] bg-ink/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4" onclick="if(event.target===this) closeLectureModal()">
-            <div class="bg-white rounded-2xl w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="bg-white rounded-2xl w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden shadow-2xl">
                 <div class="flex items-center justify-between gap-3 p-3 sm:p-4 border-b border-sand-200 shrink-0">
                     <h2 class="font-bold text-ink truncate">${escapeHtml(title)}</h2>
                     <div class="flex items-center gap-2 shrink-0">
@@ -407,16 +403,46 @@ function showLectureModal(title, blobUrl, textContent, fileName) {
             </div>
         </div>`;
     document.body.appendChild(modal);
-    window._lectureBlobUrl = blobUrl;
+
+    if (pdfUrl) {
+        renderPdfInModal(pdfUrl);
+    }
+}
+
+async function renderPdfInModal(url) {
+    const container = document.getElementById('pdfContainer');
+    const loader = document.getElementById('pdfLoader');
+    if (!container || !window.pdfjsLib) return;
+
+    try {
+        const loadingTask = pdfjsLib.getDocument(url);
+        const pdf = await loadingTask.promise;
+
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+            const page = await pdf.getPage(pageNum);
+            const viewport = page.getViewport({ scale: 1.5 }); 
+
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+            canvas.className = 'max-w-full h-auto bg-white shadow-md rounded-sm border border-sand-200';
+
+            const renderContext = { canvasContext: context, viewport: viewport };
+            container.appendChild(canvas);
+            await page.render(renderContext).promise;
+
+            if (pageNum === 1 && loader) loader.style.display = 'none';
+        }
+    } catch (error) {
+        console.error('PDF render error:', error);
+        if (loader) loader.innerHTML = `<div class="text-blush-600 font-bold bg-white px-4 py-2 rounded-lg"><i class="fas fa-exclamation-triangle mr-2"></i>Ошибка отображения PDF</div>`;
+    }
 }
 
 function closeLectureModal() {
     const m = document.getElementById('lectureModal');
     if (m) m.remove();
-    if (window._lectureBlobUrl) {
-        URL.revokeObjectURL(window._lectureBlobUrl);
-        window._lectureBlobUrl = null;
-    }
 }
 
 function setFilter(type) {
@@ -637,14 +663,18 @@ function renderTeacherDashboard() {
                             </div>
                             <input type="text" id="lecTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название темы" required />
 
-                            <!-- Загрузка PDF -->
-                            <div class="border-2 border-dashed border-sand-300 rounded-lg p-4 text-center hover:bg-sand-50 transition cursor-pointer relative">
-                                <input type="file" id="lecFile" accept=".pdf,application/pdf" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleLectureFileSelect(this)" />
-                                <i class="fas fa-file-pdf text-2xl text-blush-400 mb-2"></i>
-                                <div class="text-sm text-mute" id="lecFileNameDisplay">Прикрепить PDF-файл (макс. 10 МБ)</div>
+                            <!-- Выбор файла из папки -->
+                            <div class="space-y-1">
+                                <div class="flex justify-between items-center">
+                                    <label class="text-sm text-mute">Выбрать PDF из папки:</label>
+                                    <button type="button" onclick="loadLectureFiles()" class="text-xs text-peach-600 hover:underline"><i class="fas fa-sync-alt"></i> Обновить</button>
+                                </div>
+                                <select id="lecFileName" class="w-full px-3 py-2 border rounded-lg outline-none">
+                                    <option value="">-- Без файла (только текст) --</option>
+                                </select>
                             </div>
 
-                            <textarea id="lecContent" class="w-full px-3 py-2 border rounded-lg outline-none" rows="4" placeholder="Текст лекции (опционально, если есть PDF)"></textarea>
+                            <textarea id="lecContent" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3" placeholder="Текст лекции (опционально)"></textarea>
                             <button type="submit" class="w-full py-2 bg-mint-500 text-white rounded-lg hover:bg-mint-600">Создать</button>
                         </form>
                     </div>
@@ -732,6 +762,14 @@ async function deleteStudent(id) { if (!confirm('Удалить?')) return; awai
 async function cleanupGroup(group) { if (!confirm(`Удалить группу ${group}?`)) return; if (!confirm('Точно?')) return; await api('/api/teacher/students/cleanup', { method: 'POST', body: JSON.stringify({ group, confirm: 'DELETE' }) }); loadStudents(); loadStats(); }
 async function cleanupAll() { if (!confirm('Удалить ВСЕХ?')) return; if (!confirm('Точно?')) return; await api('/api/teacher/students/cleanup', { method: 'POST', body: JSON.stringify({ confirm: 'DELETE' }) }); loadStudents(); loadStats(); }
 
+async function loadLectureFiles() {
+    const { ok, data } = await api('/api/teacher/lectures/files');
+    const select = document.getElementById('lecFileName');
+    if (!select || !ok) return;
+    select.innerHTML = '<option value="">-- Без файла (только текст) --</option>' + 
+        data.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
+}
+
 async function loadTeacherLectures() {
     const { ok, data } = await api('/api/lectures');
     const c = document.getElementById('teacherLecturesList'); if (!c) return;
@@ -782,7 +820,7 @@ async function loadTeacherActivities() {
 async function deleteActivity(id) { if (!confirm('Удалить?')) return; await api(`/api/teacher/activities/${id}`, { method: 'DELETE' }); loadTeacherActivities(); }
 
 // ===== Обработчики выбора файла =====
-// Для активностей
+// Для активностей (остаётся base64)
 let _selectedFileData = null;
 let _selectedFileName = null;
 let _selectedFileType = null;
@@ -803,35 +841,6 @@ function handleFileSelect(input) {
         _selectedFileType = file.type || 'application/octet-stream';
         const icon = getFileIcon(file.name);
         if (display) display.innerHTML = `<span class="text-peach-600 font-medium"><i class="fas ${icon.icon} mr-1"></i>${escapeHtml(file.name)}</span>`;
-    };
-    reader.readAsDataURL(file);
-}
-
-// Для лекций (PDF)
-let _lectureFileData = null;
-let _lectureFileName = null;
-let _lectureFileType = null;
-
-function handleLectureFileSelect(input) {
-    const file = input.files[0];
-    const display = document.getElementById('lecFileNameDisplay');
-    if (!file) {
-        _lectureFileData = null; _lectureFileName = null; _lectureFileType = null;
-        if (display) display.textContent = 'Прикрепить PDF-файл (макс. 10 МБ)';
-        return;
-    }
-    if (file.size > 10 * 1024 * 1024) { alert('Файл слишком большой (макс. 10 МБ)'); input.value = ''; return; }
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-        alert('Можно прикреплять только PDF');
-        input.value = '';
-        return;
-    }
-    const reader = new FileReader();
-    reader.onload = function(e) {
-        _lectureFileData = e.target.result.split(',')[1];
-        _lectureFileName = file.name;
-        _lectureFileType = file.type || 'application/pdf';
-        if (display) display.innerHTML = `<span class="text-blush-500 font-medium"><i class="fas fa-file-pdf mr-1"></i>${escapeHtml(file.name)}</span>`;
     };
     reader.readAsDataURL(file);
 }
@@ -906,25 +915,20 @@ async function handleAddLecture(e) {
     const semester = Number(document.getElementById('lecSemester').value);
     const title = document.getElementById('lecTitle').value.trim();
     const content = document.getElementById('lecContent').value.trim();
+    const fileName = document.getElementById('lecFileName').value;
 
     if (!title) { alert('Введите название темы'); return; }
-    if (!content && !_lectureFileData) { alert('Добавьте PDF или текст лекции'); return; }
+    if (!content && !fileName) { alert('Добавьте текст лекции или выберите PDF-файл'); return; }
 
     const { ok, data } = await api('/api/teacher/lectures', {
         method: 'POST',
-        body: JSON.stringify({
-            course, semester, title, content,
-            fileData: _lectureFileData, fileName: _lectureFileName, fileType: _lectureFileType
-        })
+        body: JSON.stringify({ course, semester, title, content, fileName })
     });
     if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     e.target.reset();
-    _lectureFileData = null; _lectureFileName = null; _lectureFileType = null;
-    const fileDisplay = document.getElementById('lecFileNameDisplay');
-    if (fileDisplay) fileDisplay.textContent = 'Прикрепить PDF-файл (макс. 10 МБ)';
-
     loadTeacherLectures();
+    loadLectureFiles();
 }
 
 async function handleAddActivity(e) {
@@ -959,7 +963,6 @@ function logout() {
     state = { currentPage: 'login', teacherTab: 'students', loginRole: 'student', isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null, experience: 0, activityId: null, activityFilter: 'all' };
     _allActivities = [];
     _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
-    _lectureFileData = null; _lectureFileName = null; _lectureFileType = null;
     closeLectureModal();
     navigate('login');
 }
@@ -1005,7 +1008,7 @@ function renderApp() {
 
     if (state.currentPage === 'teacher' && state.isAuthenticated) {
         if (state.teacherTab === 'students') { loadStats(); loadStudents(); }
-        else { loadTeacherLectures(); loadTeacherActivities(); }
+        else { loadTeacherLectures(); loadTeacherActivities(); loadLectureFiles(); } // <--- ДОБАВЛЕН ВЫЗОВ
     }
     if (state.currentPage === 'materials') loadMaterials();
     if (state.currentPage === 'activity') loadActivity();
