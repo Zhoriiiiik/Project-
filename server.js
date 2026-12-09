@@ -3,7 +3,7 @@ const express = require('express');
 const crypto = require('node:crypto');
 const bcrypt = require('bcrypt');
 const path = require('path');
-const fs = require('fs'); // <--- ДОБАВЛЕНО
+const fs = require('fs');
 
 const { db, ready: dbReady } = require('./database');
 const { teacherDb, ready: teacherDbReady } = require('./teacherDatabase');
@@ -27,7 +27,8 @@ const limits = new Map();
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const secureCookie = process.env.COOKIE_SECURE === 'true' ? '; Secure' : '';
 
-const ACTIVITY_TYPES = ['custom', 'cipher', 'quiz', 'game'];
+// Добавлен тип 'test'
+const ACTIVITY_TYPES = ['custom', 'cipher', 'quiz', 'game', 'test'];
 const CIPHER_GROUP = '3-1';
 
 function tokenOf(req) {
@@ -130,7 +131,7 @@ app.post('/api/register', rateLimit('register', 10, 900000), async (req, res) =>
     const c = Number(course), s = Number(semester);
     if (![3, 4].includes(c)) return res.status(400).json({ message: 'Некорректный курс' });
     if (c === 3 && ![1, 2].includes(s)) return res.status(400).json({ message: 'Для 3 курса семестры 1 или 2' });
-    if (c === 4 && s !== 1) return res.status(400).json({ message: 'Для 4 курса семестр 1' });
+    if (c === 4 && s !== 1) return res.status(400).json({ message: 'Для 4 курса только 1 семестр' });
     const groupLabel = `${c}-${s}`;
     try {
         const hash = await bcrypt.hash(password, saltRounds);
@@ -240,21 +241,21 @@ app.post('/api/teacher/students/cleanup', requireTeacher, async (req, res) => {
 });
 
 // ========== ЛЕКЦИИ ==========
+// СОРТИРОВКА ПО НАЗВАНИЮ (title COLLATE NOCASE ASC)
 app.get('/api/lectures', requireAuth(['student', 'teacher']), async (req, res) => {
     const { course, semester } = req.query;
     let sql = `SELECT id, course, semester, title, content, file_name, file_type,
                       CASE WHEN file_name IS NOT NULL THEN 1 ELSE 0 END AS has_file
                FROM lectures`, args = [];
     if (course && semester) { sql += ' WHERE course = ? AND semester = ?'; args = [Number(course), Number(semester)]; }
-    sql += ' ORDER BY id DESC';
+    sql += ' ORDER BY title COLLATE NOCASE ASC'; // Сортировка по алфавиту
     const { rows } = await db.execute({ sql, args });
     res.json(rows);
 });
 
-// НОВЫЙ РОУТ: Получить список PDF-файлов из папки
 app.get('/api/teacher/lectures/files', requireTeacher, (req, res) => {
     try {
-        const files = fs.readdirSync(LECTURES_DIR).filter(f => f.toLowerCase().endsWith('.pdf'));
+        const files = fs.readdirSync(LECTURES_DIR).filter(f => f.toLowerCase().endsWith('.pdf')).sort((a, b) => a.localeCompare(b));
         res.json(files);
     } catch (e) { res.json([]); }
 });
@@ -272,15 +273,12 @@ app.get('/api/lectures/:id', requireAuth(['student', 'teacher']), async (req, re
 });
 
 app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
-    // Теперь принимаем fileName вместо fileData
     const { course, semester, title, content, fileName } = req.body;
     if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
     
     if ((!content || !String(content).trim()) && !fileName) {
         return res.status(400).json({ message: 'Добавьте текст лекции или выберите PDF-файл' });
     }
-
-    // Проверяем, существует ли файл физически в папке
     if (fileName && !fs.existsSync(path.join(LECTURES_DIR, fileName))) {
         return res.status(400).json({ message: 'Файл не найден в папке lectures' });
     }
@@ -301,11 +299,18 @@ app.delete('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
 });
 
 // ========== АКТИВНОСТИ ==========
+// СОРТИРОВКА ПО НАЗВАНИЮ, ДОБАВЛЕН СТАТУС completed
 app.get('/api/activities', requireAuth(['student', 'teacher']), async (req, res) => {
     const { course, semester } = req.query;
-    let sql = 'SELECT id, course, semester, type, title, description, xp, file_name, file_type FROM activities', args = [];
-    if (course && semester) { sql += ' WHERE course = ? AND semester = ?'; args = [Number(course), Number(semester)]; }
-    sql += ' ORDER BY id DESC';
+    let sql = `SELECT a.id, a.course, a.semester, a.type, a.title, a.description, a.xp, a.file_name, a.file_type,
+                      CASE WHEN c.student_id IS NOT NULL THEN 1 ELSE 0 END AS completed
+               FROM activities a
+               LEFT JOIN completions c ON a.id = c.activity_id AND c.student_id = ?`;
+    let args = [req.userId || 0];
+
+    if (course && semester) { sql += ' WHERE a.course = ? AND a.semester = ?'; args.push(Number(course), Number(semester)); }
+    sql += ' ORDER BY a.title COLLATE NOCASE ASC'; // Сортировка по алфавиту
+
     const { rows } = await db.execute({ sql, args });
 
     let result = rows;
@@ -323,13 +328,21 @@ app.get('/api/activities/:id', requireStudent, async (req, res) => {
     res.json({ ...act, completed: comp.length > 0 });
 });
 
+// XP ТОЛЬКО ОДИН РАЗ, НО ПРОХОДИТЬ МОЖНО
 app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
     const act = await getActivityForStudent(req.userId, Number(req.params.id));
     if (!act) return res.status(404).json({ message: 'Не найдено' });
+    
+    // Проверяем, решал ли уже
+    const { rows } = await db.execute({ sql: 'SELECT 1 FROM completions WHERE student_id = ? AND activity_id = ?', args: [req.userId, act.id] });
+    if (rows.length > 0) {
+        return res.json({ message: 'Уже выполнено', xp: 0, already: true });
+    }
+
     try {
         await db.execute({ sql: 'INSERT INTO completions (student_id, activity_id) VALUES (?, ?)', args: [req.userId, act.id] });
         res.json({ message: 'OK', xp: Number(act.xp) || 10 });
-    } catch (err) { res.status(400).json({ message: 'Уже выполнено' }); }
+    } catch (err) { res.status(400).json({ message: 'Ошибка' }); }
 });
 
 app.post('/api/teacher/activities', requireTeacher, async (req, res) => {

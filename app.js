@@ -7,6 +7,7 @@ if (window.pdfjsLib) {
 let state = {
     currentPage: 'login',
     teacherTab: 'students',
+    studentFilterGroup: 'all', // Фильтр студентов: 'all', '3-1', '3-2', '4-1'
     loginRole: 'student',
     isAuthenticated: false,
     role: null,
@@ -39,7 +40,7 @@ function getFileIcon(fileName) {
     const ext = fileName.split('.').pop().toLowerCase();
     if (['pdf'].includes(ext)) return { icon: 'fa-file-pdf', color: 'text-blush-500', bg: 'bg-blush-50' };
     if (['doc', 'docx'].includes(ext)) return { icon: 'fa-file-word', color: 'text-lav-500', bg: 'bg-lav-50' };
-    if (['xls', 'xlsx'].includes(ext)) return { icon: 'fa-file-excel', color: 'text-mint-600', bg: 'bg-mint-50' };
+    if (['xls', 'xlsx'].includes(ext)) return { icon: 'fa-file-excel', color: 'text-lav-600', bg: 'bg-lav-50' };
     if (['zip', 'rar', '7z', 'tar'].includes(ext)) return { icon: 'fa-file-archive', color: 'text-sand-500', bg: 'bg-sand-100' };
     if (['py'].includes(ext)) return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
     if (['js', 'ts'].includes(ext)) return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
@@ -47,11 +48,13 @@ function getFileIcon(fileName) {
     return { icon: 'fa-file', color: 'text-mute', bg: 'bg-sand-100' };
 }
 
+// Убрали зелёный (mint) из всех типов
 const TYPE_CONFIG = {
-    custom: { label: 'Задача',   icon: 'fa-pen-fancy', bg: 'bg-mint-50',  border: 'border-mint-200',  text: 'text-mint-700',  iconBg: 'bg-mint-100' },
-    cipher: { label: 'Шифры',    icon: 'fa-key',       bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100' },
-    quiz:   { label: 'Квиз',     icon: 'fa-question',  bg: 'bg-lav-50',   border: 'border-lav-200',   text: 'text-lav-700',   iconBg: 'bg-lav-100' },
-    game:   { label: 'Своя игра',icon: 'fa-dice',      bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100' }
+    custom: { label: 'Задача',    icon: 'fa-pen-fancy',    bg: 'bg-lav-50',   border: 'border-lav-200',   text: 'text-lav-700',   iconBg: 'bg-lav-100' },
+    cipher: { label: 'Шифры',     icon: 'fa-key',          bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100' },
+    quiz:   { label: 'Квиз',      icon: 'fa-question',     bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100' },
+    game:   { label: 'Своя игра', icon: 'fa-dice',         bg: 'bg-sand-200', border: 'border-sand-300',  text: 'text-ink',       iconBg: 'bg-sand-300' },
+    test:   { label: 'Тест',      icon: 'fa-check-square', bg: 'bg-peach-100',border: 'border-peach-300', text: 'text-peach-700', iconBg: 'bg-peach-200' }
 };
 
 // ============ ШАПКА ============
@@ -107,7 +110,7 @@ function renderLoginPage() {
     return `
         <div class="min-h-screen flex items-center justify-center p-4 relative">
             <div class="absolute top-10 left-10 w-72 h-72 bg-peach-200 rounded-full blur-3xl opacity-40 pointer-events-none"></div>
-            <div class="absolute bottom-10 right-10 w-96 h-96 bg-mint-200 rounded-full blur-3xl opacity-30 pointer-events-none"></div>
+            <div class="absolute bottom-10 right-10 w-96 h-96 bg-lav-200 rounded-full blur-3xl opacity-30 pointer-events-none"></div>
             <div class="relative w-full max-w-md z-10 fade-in">
                 <div class="cyber-card p-8">
                     <div class="text-center mb-6">
@@ -148,11 +151,11 @@ function renderLoginPage() {
 function renderRegisterPage() {
     return `
         <div class="min-h-screen flex items-center justify-center p-4 relative">
-            <div class="absolute top-10 right-10 w-72 h-72 bg-mint-200 rounded-full blur-3xl opacity-40 pointer-events-none"></div>
+            <div class="absolute top-10 right-10 w-72 h-72 bg-lav-200 rounded-full blur-3xl opacity-40 pointer-events-none"></div>
             <div class="relative w-full max-w-md z-10 fade-in">
                 <div class="cyber-card p-8">
                     <div class="text-center mb-6">
-                        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-mint-400 to-mint-600 rounded-2xl mb-4 mx-auto shadow-lg shadow-mint-200">
+                        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-lav-400 to-lav-600 rounded-2xl mb-4 mx-auto shadow-lg shadow-lav-200">
                             <i class="fas fa-user-plus text-white text-2xl"></i>
                         </div>
                         <h1 class="text-2xl font-bold mb-1 text-ink">Регистрация</h1>
@@ -162,7 +165,7 @@ function renderRegisterPage() {
                         <div id="registerError" class="hidden bg-blush-50 border border-blush-200 text-blush-600 p-3 rounded-lg text-sm"></div>
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Имя пользователя</label>
-                            <input type="text" id="registerUsername" class="w-full px-4 py-3 bg-white border border-sand-300 rounded-lg outline-none focus:border-mint-400 focus:ring-2 focus:ring-mint-200 transition" placeholder="username" required />
+                            <input type="text" id="registerUsername" class="w-full px-4 py-3 bg-white border border-sand-300 rounded-lg outline-none focus:border-lav-400 focus:ring-2 focus:ring-lav-200 transition" placeholder="username" required />
                         </div>
                         <div class="grid grid-cols-2 gap-3">
                             <div class="space-y-2">
@@ -231,7 +234,7 @@ function renderProfilePage() {
                         <h3 class="text-lg font-bold text-ink mb-4"><i class="fas fa-key text-peach-500 mr-2"></i>Смена пароля</h3>
                         <form id="changePasswordForm" class="space-y-4">
                             <div id="changePassError" class="hidden bg-blush-50 border border-blush-200 text-blush-600 p-3 rounded-lg text-sm"></div>
-                            <div id="changePassSuccess" class="hidden bg-mint-50 border border-mint-200 text-mint-600 p-3 rounded-lg text-sm"></div>
+                            <div id="changePassSuccess" class="hidden bg-lav-50 border border-lav-200 text-lav-600 p-3 rounded-lg text-sm"></div>
                             <input type="password" id="currentPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Текущий пароль" required />
                             <input type="password" id="newPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Новый пароль" required />
                             <button type="submit" class="w-full py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600 font-medium">Обновить</button>
@@ -262,16 +265,19 @@ function renderMaterialsPage() {
                 </div>
             </div>
 
+            <!-- ТЕОРИЯ (карточки-плитки) -->
             <div class="mb-12">
                 <div class="flex items-center gap-3 mb-4">
-                    <div class="w-9 h-9 rounded-lg bg-mint-100 flex items-center justify-center"><i class="fas fa-book text-mint-600"></i></div>
+                    <div class="w-9 h-9 rounded-lg bg-lav-100 flex items-center justify-center"><i class="fas fa-book text-lav-600"></i></div>
                     <h2 class="text-2xl font-bold text-ink">Теория</h2>
                 </div>
-                <div id="lecturesList" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
+                <!-- Уменьшенные сетки -->
+                <div id="lecturesList" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-3">
                     <p class="text-mute">Загрузка...</p>
                 </div>
             </div>
 
+            <!-- АКТИВНОСТИ -->
             <div>
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-9 h-9 rounded-lg bg-peach-100 flex items-center justify-center"><i class="fas fa-tasks text-peach-600"></i></div>
@@ -279,21 +285,12 @@ function renderMaterialsPage() {
                 </div>
 
                 <div class="flex flex-wrap gap-2 mb-6" id="activityFilters">
-                    <button onclick="setFilter('all')" class="tab-btn ${state.activityFilter === 'all' ? 'active' : ''}">
-                        <i class="fas fa-th-large"></i> Все
-                    </button>
-                    <button onclick="setFilter('custom')" class="tab-btn ${state.activityFilter === 'custom' ? 'active' : ''}">
-                        <i class="fas fa-pen-fancy"></i> Задачи
-                    </button>
-                    ${isCipherAllowed ? `<button onclick="setFilter('cipher')" class="tab-btn ${state.activityFilter === 'cipher' ? 'active' : ''}">
-                        <i class="fas fa-key"></i> Шифры
-                    </button>` : ''}
-                    <button onclick="setFilter('quiz')" class="tab-btn ${state.activityFilter === 'quiz' ? 'active' : ''}">
-                        <i class="fas fa-question"></i> Квизы
-                    </button>
-                    <button onclick="setFilter('game')" class="tab-btn ${state.activityFilter === 'game' ? 'active' : ''}">
-                        <i class="fas fa-dice"></i> Своя игра
-                    </button>
+                    <button onclick="setFilter('all')" class="tab-btn ${state.activityFilter === 'all' ? 'active' : ''}"><i class="fas fa-th-large"></i> Все</button>
+                    <button onclick="setFilter('custom')" class="tab-btn ${state.activityFilter === 'custom' ? 'active' : ''}"><i class="fas fa-pen-fancy"></i> Задачи</button>
+                    ${isCipherAllowed ? `<button onclick="setFilter('cipher')" class="tab-btn ${state.activityFilter === 'cipher' ? 'active' : ''}"><i class="fas fa-key"></i> Шифры</button>` : ''}
+                    <button onclick="setFilter('quiz')" class="tab-btn ${state.activityFilter === 'quiz' ? 'active' : ''}"><i class="fas fa-question"></i> Квизы</button>
+                    <button onclick="setFilter('test')" class="tab-btn ${state.activityFilter === 'test' ? 'active' : ''}"><i class="fas fa-check-square"></i> Тесты</button>
+                    <button onclick="setFilter('game')" class="tab-btn ${state.activityFilter === 'game' ? 'active' : ''}"><i class="fas fa-dice"></i> Своя игра</button>
                 </div>
 
                 <div id="activitiesGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
@@ -319,6 +316,7 @@ async function loadMaterials() {
         if (heroXp) heroXp.textContent = `${state.experience} XP`;
     }
 
+    // ===== ЛЕКЦИИ (лавандовые, маленькие) =====
     const lecContainer = document.getElementById('lecturesList');
     if (lecContainer) {
         if (!lecRes.ok || !lecRes.data.length) {
@@ -326,20 +324,18 @@ async function loadMaterials() {
         } else {
             lecContainer.innerHTML = lecRes.data.map(l => {
                 const hasFile = Number(l.has_file) === 1 || !!l.file_name;
-                const fIcon = l.file_name ? getFileIcon(l.file_name) : { icon: 'fa-file-alt', color: 'text-mint-600', bg: 'bg-mint-50' };
+                const fIcon = l.file_name ? getFileIcon(l.file_name) : { icon: 'fa-file-alt', color: 'text-lav-600', bg: 'bg-lav-50' };
                 const label = hasFile ? 'PDF' : 'Текст';
                 return `
-                    <button onclick="openLecture(${l.id})" class="tile-card bg-mint-50 border-mint-200 border text-mint-700 text-left relative overflow-hidden">
+                    <button onclick="openLecture(${l.id})" class="tile-card bg-lav-50 border-lav-200 border text-lav-700 text-left relative overflow-hidden p-3">
                         <div class="flex justify-between items-start z-10 relative">
-                            <div class="tile-icon bg-mint-100 shadow-sm">
+                            <div class="tile-icon bg-lav-100 shadow-sm w-8 h-8 text-sm">
                                 <i class="fas ${fIcon.icon}"></i>
                             </div>
-                            <span class="text-[10px] font-bold uppercase tracking-wider bg-white/70 rounded-full px-2 py-0.5 text-mint-700">${label}</span>
+                            <span class="text-[9px] font-bold uppercase tracking-wider bg-white/70 rounded-full px-1.5 py-0.5 text-lav-700">${label}</span>
                         </div>
-                        <div class="z-10 relative mt-2">
-                            <span class="text-[10px] uppercase tracking-wider font-bold opacity-70">Лекция</span>
-                            <h3 class="font-bold text-ink text-sm mt-1 line-clamp-2 leading-snug">${escapeHtml(l.title)}</h3>
-                            ${l.content ? `<p class="text-[11px] text-mute mt-1 line-clamp-2">${escapeHtml(l.content)}</p>` : ''}
+                        <div class="z-10 relative mt-1">
+                            <h3 class="font-bold text-ink text-xs mt-1 line-clamp-2 leading-snug">${escapeHtml(l.title)}</h3>
                         </div>
                     </button>
                 `;
@@ -351,13 +347,11 @@ async function loadMaterials() {
     renderActivityGrid();
 }
 
-// ===== Открыть лекцию (PDF в модалке) =====
 async function openLecture(id) {
     const { ok, data } = await api(`/api/lectures/${id}`);
     if (!ok) { alert('Не удалось загрузить лекцию'); return; }
 
     if (data.file_name) {
-        // Формируем прямую ссылку на файл в папке lectures
         const fileUrl = `/lectures/${encodeURIComponent(data.file_name)}`;
         showLectureModal(data.title, fileUrl, null, data.file_name);
     } else {
@@ -365,77 +359,54 @@ async function openLecture(id) {
     }
 }
 
-// ===== Модалка =====
 function showLectureModal(title, pdfUrl, textContent, fileName) {
     closeLectureModal();
-
     const modal = document.createElement('div');
     modal.id = 'lectureModal';
-
     const bodyHtml = pdfUrl
         ? `<div id="pdfContainer" class="flex-1 w-full bg-sand-100 overflow-auto p-4 sm:p-8 flex flex-col items-center gap-6 relative">
              <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-10" id="pdfLoader">
-                 <div class="bg-white/90 backdrop-blur px-4 py-3 rounded-xl shadow-sm text-ink font-medium flex items-center gap-2">
-                     <i class="fas fa-spinner fa-spin text-peach-500"></i> Загрузка лекции...
-                 </div>
+                 <div class="bg-white/90 backdrop-blur px-4 py-3 rounded-xl shadow-sm text-ink font-medium flex items-center gap-2"><i class="fas fa-spinner fa-spin text-peach-500"></i> Загрузка лекции...</div>
              </div>
            </div>`
         : `<div class="flex-1 overflow-auto p-6"><p class="text-ink whitespace-pre-wrap leading-relaxed">${escapeHtml(textContent)}</p></div>`;
-
     const actionsHtml = pdfUrl ? `
         <a href="${pdfUrl}" download="${escapeHtml(fileName || 'lecture.pdf')}" class="px-3 py-1.5 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-download mr-1"></i>Скачать</a>
         <a href="${pdfUrl}" target="_blank" rel="noopener" class="px-3 py-1.5 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-external-link-alt mr-1"></i>В новой вкладке</a>
     ` : '';
-
     modal.innerHTML = `
         <div class="fixed inset-0 z-[100] bg-ink/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4" onclick="if(event.target===this) closeLectureModal()">
             <div class="bg-white rounded-2xl w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden shadow-2xl">
                 <div class="flex items-center justify-between gap-3 p-3 sm:p-4 border-b border-sand-200 shrink-0">
                     <h2 class="font-bold text-ink truncate">${escapeHtml(title)}</h2>
-                    <div class="flex items-center gap-2 shrink-0">
-                        ${actionsHtml}
-                        <button onclick="closeLectureModal()" class="w-8 h-8 rounded-lg hover:bg-sand-100 transition flex items-center justify-center" title="Закрыть">
-                            <i class="fas fa-times"></i>
-                        </button>
+                    <div class="flex items-center gap-2 shrink-0">${actionsHtml}
+                        <button onclick="closeLectureModal()" class="w-8 h-8 rounded-lg hover:bg-sand-100 transition flex items-center justify-center" title="Закрыть"><i class="fas fa-times"></i></button>
                     </div>
-                </div>
-                ${bodyHtml}
+                </div>${bodyHtml}
             </div>
         </div>`;
     document.body.appendChild(modal);
-
-    if (pdfUrl) {
-        renderPdfInModal(pdfUrl);
-    }
+    if (pdfUrl) renderPdfInModal(pdfUrl);
 }
 
 async function renderPdfInModal(url) {
     const container = document.getElementById('pdfContainer');
     const loader = document.getElementById('pdfLoader');
     if (!container || !window.pdfjsLib) return;
-
     try {
-        const loadingTask = pdfjsLib.getDocument(url);
-        const pdf = await loadingTask.promise;
-
-        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
-            const page = await pdf.getPage(pageNum);
+        const pdf = await pdfjsLib.getDocument(url).promise;
+        for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
             const viewport = page.getViewport({ scale: 1.5 }); 
-
             const canvas = document.createElement('canvas');
-            const context = canvas.getContext('2d');
             canvas.height = viewport.height;
             canvas.width = viewport.width;
             canvas.className = 'max-w-full h-auto bg-white shadow-md rounded-sm border border-sand-200';
-
-            const renderContext = { canvasContext: context, viewport: viewport };
             container.appendChild(canvas);
-            await page.render(renderContext).promise;
-
-            if (pageNum === 1 && loader) loader.style.display = 'none';
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+            if (i === 1 && loader) loader.style.display = 'none';
         }
     } catch (error) {
-        console.error('PDF render error:', error);
         if (loader) loader.innerHTML = `<div class="text-blush-600 font-bold bg-white px-4 py-2 rounded-lg"><i class="fas fa-exclamation-triangle mr-2"></i>Ошибка отображения PDF</div>`;
     }
 }
@@ -448,17 +419,16 @@ function closeLectureModal() {
 function setFilter(type) {
     state.activityFilter = type;
     document.querySelectorAll('#activityFilters .tab-btn').forEach(btn => {
-        const onclick = btn.getAttribute('onclick') || '';
-        if (onclick.includes(`'${type}'`)) btn.classList.add('active');
+        if ((btn.getAttribute('onclick') || '').includes(`'${type}'`)) btn.classList.add('active');
         else btn.classList.remove('active');
     });
     renderActivityGrid();
 }
 
+// ДОБАВЛЕНА ГАЛОЧКА ДЛЯ ВЫПОЛНЕННЫХ
 function renderActivityGrid() {
     const grid = document.getElementById('activitiesGrid');
     if (!grid) return;
-
     let filtered = _allActivities;
     if (state.activityFilter !== 'all') filtered = _allActivities.filter(a => a.type === state.activityFilter);
 
@@ -470,19 +440,21 @@ function renderActivityGrid() {
     grid.innerHTML = filtered.map(a => {
         const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
         const fileIcon = getFileIcon(a.file_name);
+        const isCompleted = Number(a.completed) === 1;
         return `
             <button onclick="navigate('activity', {id: ${a.id}})" class="tile-card ${cfg.bg} ${cfg.border} border ${cfg.text} text-left relative overflow-hidden">
+                ${isCompleted ? `<div class="absolute top-2 right-2 bg-white rounded-full w-6 h-6 flex items-center justify-center shadow-sm z-20"><i class="fas fa-check text-lav-500 text-xs"></i></div>` : ''}
                 <div class="flex justify-between items-start z-10 relative">
                     <div class="tile-icon ${cfg.iconBg} shadow-sm">
                         <i class="fas ${cfg.icon}"></i>
                     </div>
-                    ${fileIcon ? `<div class="text-xl ${fileIcon.color}"><i class="fas ${fileIcon.icon}"></i></div>` : ''}
+                    ${fileIcon && !isCompleted ? `<div class="text-xl ${fileIcon.color}"><i class="fas ${fileIcon.icon}"></i></div>` : ''}
                 </div>
                 <div class="z-10 relative mt-2">
                     <span class="text-[10px] uppercase tracking-wider font-bold opacity-70">${cfg.label}</span>
                     <h3 class="font-bold text-ink text-sm mt-1 line-clamp-2 leading-snug">${escapeHtml(a.title)}</h3>
                     <div class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold bg-white/70 rounded-full px-2 py-0.5 text-ink">
-                        <i class="fas fa-star text-yellow-500"></i> ${a.xp || 10} XP
+                        <i class="fas fa-star text-peach-400"></i> ${a.xp || 10} XP
                     </div>
                 </div>
             </button>
@@ -518,41 +490,34 @@ async function loadActivity() {
         downloadBtn = `
             <div class="mt-6 p-4 rounded-xl border border-sand-200 bg-sand-50 flex items-center justify-between gap-4 flex-wrap">
                 <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-12 h-12 rounded-lg ${fileIcon.bg} flex items-center justify-center text-2xl ${fileIcon.color} shrink-0">
-                        <i class="fas ${fileIcon.icon}"></i>
-                    </div>
+                    <div class="w-12 h-12 rounded-lg ${fileIcon.bg} flex items-center justify-center text-2xl ${fileIcon.color} shrink-0"><i class="fas ${fileIcon.icon}"></i></div>
                     <div class="min-w-0">
                         <div class="font-bold text-ink truncate">${escapeHtml(data.file_name)}</div>
                         <div class="text-xs text-mute">Прикрепленный файл</div>
                     </div>
                 </div>
-                <a href="data:application/octet-stream;base64,${data.file_data}" download="${escapeHtml(data.file_name)}" class="px-4 py-2 bg-white border border-sand-300 rounded-lg text-sm font-medium hover:bg-sand-100 transition flex items-center gap-2 shrink-0">
-                    <i class="fas fa-download"></i> Скачать
-                </a>
+                <a href="data:application/octet-stream;base64,${data.file_data}" download="${escapeHtml(data.file_name)}" class="px-4 py-2 bg-white border border-sand-300 rounded-lg text-sm font-medium hover:bg-sand-100 transition flex items-center gap-2 shrink-0"><i class="fas fa-download"></i> Скачать</a>
             </div>`;
     }
+
+    // Кнопка блокируется, если задача решена
+    const actionBtn = data.completed
+        ? `<div class="flex items-center gap-3 text-lav-600 font-bold text-lg"><i class="fas fa-check-circle text-2xl"></i> Задача решена</div>`
+        : `<button onclick="completeActivity()" class="neon-button w-full py-3"><i class="fas fa-check mr-2"></i> Отметить как выполненное</button>`;
 
     container.innerHTML = `
         <div class="cyber-card overflow-hidden">
             <div class="bg-gradient-to-r ${cfg.bg} to-white p-8 relative border-b ${cfg.border}">
                 <div class="relative">
-                    <div class="inline-flex items-center gap-2 bg-white/80 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${cfg.text} mb-3">
-                        <i class="fas ${cfg.icon}"></i> ${cfg.label}
-                    </div>
+                    <div class="inline-flex items-center gap-2 bg-white/80 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${cfg.text} mb-3"><i class="fas ${cfg.icon}"></i> ${cfg.label}</div>
                     <h1 class="text-3xl font-extrabold text-ink">${escapeHtml(data.title)}</h1>
-                    <div class="mt-3 inline-flex items-center gap-2 bg-white/80 rounded-full px-3 py-1 text-sm font-bold text-ink">
-                        <i class="fas fa-star text-yellow-500"></i> ${data.xp || 10} XP
-                    </div>
+                    <div class="mt-3 inline-flex items-center gap-2 bg-white/80 rounded-full px-3 py-1 text-sm font-bold text-ink"><i class="fas fa-star text-peach-400"></i> ${data.xp || 10} XP</div>
                 </div>
             </div>
             <div class="p-8">
                 <p class="text-ink whitespace-pre-wrap leading-relaxed">${escapeHtml(data.description || 'Без описания')}</p>
                 ${downloadBtn}
-                <div class="mt-8 pt-6 border-t border-sand-200" id="activityAction">
-                    ${data.completed
-                        ? `<div class="flex items-center gap-3 text-mint-600 font-bold text-lg"><i class="fas fa-check-circle text-2xl"></i> Выполнено</div>`
-                        : `<button onclick="completeActivity()" class="neon-button w-full py-3"><i class="fas fa-check mr-2"></i> Отметить как выполненное</button>`}
-                </div>
+                <div class="mt-8 pt-6 border-t border-sand-200" id="activityAction">${actionBtn}</div>
             </div>
         </div>
     `;
@@ -561,15 +526,23 @@ async function loadActivity() {
 async function completeActivity() {
     const { ok, data } = await api(`/api/activities/${state.activityId}/complete`, { method: 'POST' });
     if (!ok) { alert(data.message || 'Ошибка'); return; }
-    state.experience += Number(data.xp) || 0;
-
+    
     const action = document.getElementById('activityAction');
+    
+    if (data.already) {
+        // Если уже выполнено (XP не начисляем)
+        if (action) action.innerHTML = `<div class="flex items-center gap-3 text-mute font-bold text-lg"><i class="fas fa-check-circle text-2xl"></i> Вы уже выполнили это задание</div>`;
+        return;
+    }
+
+    // Если выполнили впервые
+    state.experience += Number(data.xp) || 0;
     if (action) {
         action.innerHTML = `
             <div class="flex flex-col items-center gap-2 py-2">
                 <div class="text-5xl">🎉</div>
-                <div class="text-mint-600 font-bold text-lg">+${data.xp} XP</div>
-                <div class="flex items-center gap-2 text-mint-600 font-bold"><i class="fas fa-check-circle"></i> Выполнено</div>
+                <div class="text-lav-600 font-bold text-lg">+${data.xp} XP</div>
+                <div class="flex items-center gap-2 text-lav-600 font-bold"><i class="fas fa-check-circle"></i> Задача решена</div>
             </div>`;
     }
 }
@@ -580,9 +553,7 @@ function renderLeaderboardPage() {
         <div class="w-full px-4 lg:px-6 xl:px-8 py-8 fade-in">
             <div class="w-full max-w-4xl mx-auto">
                 <div class="text-center mb-8">
-                    <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-peach-200 to-peach-400 rounded-2xl mb-4 shadow-lg shadow-peach-200">
-                        <i class="fas fa-trophy text-white text-2xl"></i>
-                    </div>
+                    <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-peach-200 to-peach-400 rounded-2xl mb-4 shadow-lg shadow-peach-200"><i class="fas fa-trophy text-white text-2xl"></i></div>
                     <h1 class="text-3xl font-bold text-ink">Рейтинг группы</h1>
                     <p class="text-mute">Топ-10 по опыту</p>
                 </div>
@@ -600,19 +571,11 @@ async function loadLeaderboard() {
     const medals = ['🥇', '🥈', '🥉'];
     container.innerHTML = data.leaders.map((l, i) => {
         const isMe = Number(l.id) === Number(state.userId);
-        const rank = i + 1;
         return `
             <div class="flex items-center gap-4 p-4 rounded-xl transition ${isMe ? 'bg-gradient-to-r from-peach-50 to-peach-100 border-2 border-peach-300 shadow-md' : 'bg-white border border-sand-200'}">
-                <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg ${i < 3 ? 'bg-gradient-to-br from-peach-100 to-peach-300 text-peach-800' : 'bg-sand-100 text-mute'}">
-                    ${i < 3 ? medals[i] : rank}
-                </div>
-                <div class="flex-1 min-w-0">
-                    <div class="font-bold text-ink truncate">${escapeHtml(l.username)} ${isMe ? '<span class="text-[10px] uppercase tracking-wider text-peach-600 ml-1">(ты)</span>' : ''}</div>
-                </div>
-                <div class="text-right">
-                    <div class="font-extrabold text-peach-600 text-lg">${l.experience}</div>
-                    <div class="text-[10px] uppercase tracking-wider text-mute">XP</div>
-                </div>
+                <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg ${i < 3 ? 'bg-gradient-to-br from-peach-100 to-peach-300 text-peach-800' : 'bg-sand-100 text-mute'}">${i < 3 ? medals[i] : i + 1}</div>
+                <div class="flex-1 min-w-0"><div class="font-bold text-ink truncate">${escapeHtml(l.username)} ${isMe ? '<span class="text-[10px] uppercase tracking-wider text-peach-600 ml-1">(ты)</span>' : ''}</div></div>
+                <div class="text-right"><div class="font-extrabold text-peach-600 text-lg">${l.experience}</div><div class="text-[10px] uppercase tracking-wider text-mute">XP</div></div>
             </div>
         `;
     }).join('');
@@ -628,8 +591,16 @@ function renderTeacherDashboard() {
 
     let content = '';
     if (state.teacherTab === 'students') {
+        // ДОБАВЛЕНЫ ФИЛЬТРЫ ГРУПП
+        const groupBtn = (group, label) => `<button onclick="filterStudents('${group}')" class="px-4 py-1.5 rounded-lg text-sm font-bold transition ${state.studentFilterGroup === group ? 'bg-peach-400 text-white' : 'bg-sand-100 text-mute hover:bg-sand-200'}">${label}</button>`;
         content = `
-            <div id="teacherStats" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8"></div>
+            <div id="teacherStats" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"></div>
+            <div class="flex gap-2 mb-4">
+                ${groupBtn('all', 'Все')}
+                ${groupBtn('3-1', 'Группа 3.1')}
+                ${groupBtn('3-2', 'Группа 3.2')}
+                ${groupBtn('4-1', 'Группа 4.1')}
+            </div>
             <div class="cyber-card p-6">
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h2 class="text-lg font-bold text-ink">Студенты</h2>
@@ -644,7 +615,7 @@ function renderTeacherDashboard() {
                 <h3 class="text-lg font-bold text-ink mb-4"><i class="fas fa-key text-peach-500 mr-2"></i>Смена пароля</h3>
                 <form id="teacherPasswordForm" class="space-y-4">
                     <div id="teacherPassError" class="hidden bg-blush-50 border border-blush-200 text-blush-600 p-3 rounded-lg text-sm"></div>
-                    <div id="teacherPassSuccess" class="hidden bg-mint-50 border border-mint-200 text-mint-600 p-3 rounded-lg text-sm"></div>
+                    <div id="teacherPassSuccess" class="hidden bg-lav-50 border border-lav-200 text-lav-600 p-3 rounded-lg text-sm"></div>
                     <input type="password" id="teacherCurrentPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Текущий пароль" required />
                     <input type="password" id="teacherNewPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Новый пароль" required />
                     <button type="submit" class="w-full py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600 font-medium">Обновить</button>
@@ -655,15 +626,17 @@ function renderTeacherDashboard() {
             <div class="grid md:grid-cols-2 gap-6">
                 <div>
                     <div class="cyber-card p-6 mb-6">
-                        <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-book text-mint-600"></i>Добавить лекцию</h3>
+                        <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-book text-lav-600"></i>Добавить лекцию</h3>
                         <form id="addLectureForm" class="space-y-3">
                             <div class="grid grid-cols-2 gap-2">
-                                <select id="lecCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required><option value="3">3 курс</option><option value="4">4 курс</option></select>
-                                <select id="lecSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required><option value="1">1 сем</option><option value="2">2 сем</option></select>
+                                <select id="lecCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="updateTeacherSemesterOptions('lec')">
+                                    <option value="3">3 курс</option><option value="4">4 курс</option>
+                                </select>
+                                <select id="lecSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                                    <option value="1">1 сем</option><option value="2">2 сем</option>
+                                </select>
                             </div>
                             <input type="text" id="lecTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название темы" required />
-
-                            <!-- Выбор файла из папки -->
                             <div class="space-y-1">
                                 <div class="flex justify-between items-center">
                                     <label class="text-sm text-mute">Выбрать PDF из папки:</label>
@@ -673,9 +646,8 @@ function renderTeacherDashboard() {
                                     <option value="">-- Без файла (только текст) --</option>
                                 </select>
                             </div>
-
                             <textarea id="lecContent" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3" placeholder="Текст лекции (опционально)"></textarea>
-                            <button type="submit" class="w-full py-2 bg-mint-500 text-white rounded-lg hover:bg-mint-600">Создать</button>
+                            <button type="submit" class="w-full py-2 bg-lav-500 text-white rounded-lg hover:bg-lav-600">Создать</button>
                         </form>
                     </div>
                     <h3 class="font-bold text-ink mb-3">Все лекции</h3>
@@ -686,24 +658,27 @@ function renderTeacherDashboard() {
                         <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-tasks text-peach-600"></i>Добавить активность</h3>
                         <form id="addActivityForm" class="space-y-3">
                             <div class="grid grid-cols-2 gap-2">
-                                <select id="actCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required><option value="3">3 курс</option><option value="4">4 курс</option></select>
-                                <select id="actSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required><option value="1">1 сем</option><option value="2">2 сем</option></select>
+                                <select id="actCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="updateTeacherSemesterOptions('act')">
+                                    <option value="3">3 курс</option><option value="4">4 курс</option>
+                                </select>
+                                <select id="actSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                                    <option value="1">1 сем</option><option value="2">2 сем</option>
+                                </select>
                             </div>
                             <select id="actType" class="w-full px-3 py-2 border rounded-lg outline-none" required>
                                 <option value="custom">Задача</option>
                                 <option value="cipher">Задача на шифр</option>
                                 <option value="quiz">Квиз</option>
+                                <option value="test">Тест к лекции</option>
                                 <option value="game">Своя игра</option>
                             </select>
                             <input type="text" id="actTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название" required />
                             <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="4" placeholder="Описание / условие..." required></textarea>
-
                             <div class="border-2 border-dashed border-sand-300 rounded-lg p-4 text-center hover:bg-sand-50 transition cursor-pointer relative">
                                 <input type="file" id="actFile" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleFileSelect(this)" />
                                 <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-2"></i>
                                 <div class="text-sm text-mute" id="fileNameDisplay">Прикрепить файл (PDF, DOCX, PY, JS...)</div>
                             </div>
-
                             <div class="flex items-center gap-2">
                                 <label class="text-sm text-mute whitespace-nowrap">Опыт (XP):</label>
                                 <input type="number" id="actXp" class="w-full px-3 py-2 border rounded-lg outline-none" value="10" min="1" max="100" required />
@@ -721,6 +696,16 @@ function renderTeacherDashboard() {
 }
 
 function switchTeacherTab(tab) { state.teacherTab = tab; renderApp(); }
+function filterStudents(group) { state.studentFilterGroup = group; renderApp(); }
+
+// ИСПРАВЛЕНИЕ 4 КУРСА В ФОРМАХ
+function updateTeacherSemesterOptions(prefix) {
+    const course = document.getElementById(prefix + 'Course')?.value;
+    const sem = document.getElementById(prefix + 'Semester'); if (!sem) return;
+    if (course === '3') sem.innerHTML = '<option value="1">1 сем</option><option value="2">2 сем</option>';
+    else if (course === '4') sem.innerHTML = '<option value="1">1 сем</option>';
+    else sem.innerHTML = '<option value="">-</option>';
+}
 
 // ============ ЗАГРУЗКИ ПРЕПОДАВАТЕЛЯ ============
 async function loadStats() {
@@ -737,8 +722,14 @@ async function loadStudents() {
     const { ok, data } = await api('/api/teacher/students');
     if (!ok) return;
     const container = document.getElementById('studentsList'); if (!container) return;
-    const students = data.students || [];
-    if (!students.length) { container.innerHTML = '<p class="text-mute">Студентов нет</p>'; return; }
+    let students = data.students || [];
+    
+    // Фильтруем по группе
+    if (state.studentFilterGroup !== 'all') {
+        students = students.filter(s => s.group_label === state.studentFilterGroup);
+    }
+
+    if (!students.length) { container.innerHTML = '<p class="text-mute">В этой группе студентов нет</p>'; return; }
     const groups = {};
     for (const s of students) (groups[s.group_label] = groups[s.group_label] || []).push(s);
     container.innerHTML = Object.entries(groups).map(([group, list]) => `
@@ -820,7 +811,6 @@ async function loadTeacherActivities() {
 async function deleteActivity(id) { if (!confirm('Удалить?')) return; await api(`/api/teacher/activities/${id}`, { method: 'DELETE' }); loadTeacherActivities(); }
 
 // ===== Обработчики выбора файла =====
-// Для активностей (остаётся base64)
 let _selectedFileData = null;
 let _selectedFileName = null;
 let _selectedFileType = null;
@@ -927,6 +917,7 @@ async function handleAddLecture(e) {
     if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     e.target.reset();
+    updateTeacherSemesterOptions('lec');
     loadTeacherLectures();
     loadLectureFiles();
 }
@@ -949,6 +940,7 @@ async function handleAddActivity(e) {
     });
 
     e.target.reset();
+    updateTeacherSemesterOptions('act');
     _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
     const fileDisplay = document.getElementById('fileNameDisplay');
     if (fileDisplay) fileDisplay.textContent = 'Прикрепить файл (PDF, DOCX, PY, JS...)';
@@ -960,7 +952,11 @@ function switchLoginRole(role) { state.loginRole = role; renderApp(); }
 
 function logout() {
     fetch('/api/logout', { method: 'POST' });
-    state = { currentPage: 'login', teacherTab: 'students', loginRole: 'student', isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null, experience: 0, activityId: null, activityFilter: 'all' };
+    state = { 
+        currentPage: 'login', teacherTab: 'students', studentFilterGroup: 'all', loginRole: 'student', 
+        isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null, 
+        experience: 0, activityId: null, activityFilter: 'all' 
+    };
     _allActivities = [];
     _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
     closeLectureModal();
@@ -1008,7 +1004,14 @@ function renderApp() {
 
     if (state.currentPage === 'teacher' && state.isAuthenticated) {
         if (state.teacherTab === 'students') { loadStats(); loadStudents(); }
-        else { loadTeacherLectures(); loadTeacherActivities(); loadLectureFiles(); } // <--- ДОБАВЛЕН ВЫЗОВ
+        else { 
+            loadTeacherLectures(); 
+            loadTeacherActivities(); 
+            loadLectureFiles(); 
+            // Инициализируем семестры
+            updateTeacherSemesterOptions('lec');
+            updateTeacherSemesterOptions('act');
+        }
     }
     if (state.currentPage === 'materials') loadMaterials();
     if (state.currentPage === 'activity') loadActivity();
@@ -1031,7 +1034,6 @@ async function checkAuth() {
     return false;
 }
 
-// ESC закрывает модалку лекции
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeLectureModal();
 });
