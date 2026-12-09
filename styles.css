@@ -134,3 +134,53 @@ body { background-color: var(--sand-100); color: var(--ink); min-height: 100vh; 
 
 /* Утилиты */
 .hidden { display: none !important; }
+
+
+
+/* === Плитка активностей === */
+.tile-card {
+    aspect-ratio: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 1.1rem;
+    border-radius: 1.25rem;
+    transition: all 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 2px 8px rgba(61, 55, 51, 0.04);
+}
+.tile-card:hover {
+    transform: translateY(-6px) scale(1.02);
+    box-shadow: 0 16px 32px rgba(61, 55, 51, 0.15);
+}
+.tile-card::after {
+    content: '';
+    position: absolute;
+    top: -40%; right: -40%;
+    width: 120px; height: 120px;
+    background: rgba(255,255,255,0.35);
+    border-radius: 50%;
+    filter: blur(20px);
+    pointer-events: none;
+}
+.tile-card .tile-icon {
+    width: 3rem; height: 3rem;
+    border-radius: 0.9rem;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.15rem;
+    position: relative;
+    z-index: 1;
+}
+
+/* Line clamp */
+.line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.line-clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Плавное появление */
+@keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+.fade-in > * { animation: slideUp 0.4s ease-out backwards; }
+.fade-in > *:nth-child(1) { animation-delay: 0.05s; }
+.fade-in > *:nth-child(2) { animation-delay: 0.1s; }
+.fade-in > *:nth-child(3) { animation-delay: 0.15s; }

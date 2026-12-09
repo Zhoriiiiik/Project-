@@ -29,7 +29,6 @@ async function initDb() {
         )
     `, args: [] });
 
-    // НОВОЕ: Таблица лекций
     await db.execute({ sql: `
         CREATE TABLE IF NOT EXISTS lectures (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,18 +40,35 @@ async function initDb() {
         )
     `, args: [] });
 
-    // НОВОЕ: Таблица активностей (заданий)
     await db.execute({ sql: `
         CREATE TABLE IF NOT EXISTS activities (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             course INTEGER NOT NULL,
             semester INTEGER NOT NULL,
-            type TEXT NOT NULL, 
+            type TEXT NOT NULL,
             title TEXT NOT NULL,
             description TEXT,
+            xp INTEGER DEFAULT 10,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `, args: [] });
+
+    // НОВОЕ: Выполненные задания (опыт)
+    await db.execute({ sql: `
+        CREATE TABLE IF NOT EXISTS completions (
+            student_id INTEGER NOT NULL,
+            activity_id INTEGER NOT NULL,
+            completed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (student_id, activity_id)
+        )
+    `, args: [] });
+
+    // Миграция: добавить колонку xp, если её нет
+    const { rows: actCols } = await db.execute({ sql: 'PRAGMA table_info(activities)', args: [] });
+    if (!actCols.some(c => String(c.name).toLowerCase() === 'xp')) {
+        console.log('⚠️ Миграция: добавляю колонку xp в activities');
+        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN xp INTEGER DEFAULT 10', args: [] });
+    }
 
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`, args: [] });
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_students_group ON students(group_label)`, args: [] });
@@ -60,7 +76,7 @@ async function initDb() {
     const { rows } = await db.execute({ sql: 'PRAGMA table_info(sessions)', args: [] });
     const hasRole = rows.some(c => String(c.name).toLowerCase() === 'role');
     if (!hasRole) {
-        console.log('⚠️  Миграция sessions: пересоздаю таблицу');
+        console.log('⚠️ Миграция sessions: пересоздаю таблицу');
         await db.execute({ sql: 'DROP TABLE sessions', args: [] });
         await db.execute({ sql: `CREATE TABLE sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, role TEXT NOT NULL, expires INTEGER NOT NULL)`, args: [] });
     }
