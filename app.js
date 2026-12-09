@@ -412,7 +412,7 @@ function updateSemesterOptions() {
     if (course === '3') {
         sem.innerHTML = '<option value="">Выберите</option><option value="1">1 семестр</option><option value="2">2 семестр</option>';
     } else if (course === '4') {
-        sem.innerHTML = '<option value="">Выберите</option><option value="0">0 семестр</option>';
+        sem.innerHTML = '<option value="">Выберите</option><option value="1">1 семестр</option>';
     } else {
         sem.innerHTML = '<option value="">Выберите курс</option>';
     }
