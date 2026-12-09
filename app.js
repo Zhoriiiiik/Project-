@@ -38,12 +38,6 @@ function renderHeader() {
     const homePage = isTeacher ? 'teacher' : 'materials';
     const profilePage = isTeacher ? 'teacher' : 'profile';
 
-    const studentNav = !isTeacher ? `
-        <button onclick="navigate('materials')" class="text-sm font-medium px-3 py-1 rounded-lg transition ${state.currentPage === 'materials' ? 'bg-peach-100 text-peach-700' : 'text-mute hover:text-ink'}">
-            <i class="fas fa-graduation-cap mr-1"></i>Учебный материал
-        </button>
-    ` : '';
-
     return `
         <header class="sticky top-0 z-50 bg-sand-50/90 backdrop-blur-md border-b border-sand-300">
             <div class="w-full px-4 xl:px-6 2xl:px-8 py-3">
@@ -58,17 +52,14 @@ function renderHeader() {
                                 <div class="text-[10px] uppercase tracking-wider text-mute font-semibold">${isTeacher ? 'Преподаватель' : 'Студент'}</div>
                             </div>
                         </button>
-                        ${studentNav}
                     </div>
                     <div class="flex items-center gap-2">
-                        <!-- Клик по аватарке/имени → профиль (для препода → панель) -->
                         <button onclick="navigate('${profilePage}')" class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-peach-50 transition" title="${isTeacher ? 'Панель управления' : 'Мой профиль'}">
                             <div class="w-9 h-9 rounded-full bg-peach-100 flex items-center justify-center border border-peach-200">
                                 <i class="fas fa-user text-peach-600 text-sm"></i>
                             </div>
                             <span class="hidden md:inline text-sm text-ink font-medium">${escapeHtml(state.currentUser || '')}</span>
                         </button>
-                        <!-- Кнопка выхода -->
                         <button onclick="logout()" class="px-2 py-2 text-blush-500 hover:bg-blush-50 rounded-lg transition" title="Выйти">
                             <i class="fas fa-sign-out-alt"></i>
                         </button>
@@ -244,19 +235,19 @@ function renderProfilePage() {
     `;
 }
 
-// ============ УЧЕБНЫЙ МАТЕРИАЛ (СТУДЕНТ) — Лекции + Активности на одной странице ============
+// ============ УЧЕБНЫЙ МАТЕРИАЛ (СТУДЕНТ) ============
 function renderMaterialsPage() {
     return `
         <div class="w-full px-4 xl:px-6 2xl:px-8 py-8 fade-in flex justify-center">
             <div class="w-full max-w-5xl">
                 <div class="mb-8">
                     <h1 class="text-3xl font-bold mb-2 text-ink">Учебный материал</h1>
-                    <p class="text-mute">Группа ${state.userMeta ? escapeHtml(state.userMeta.group) : ''}</p>
+                    <p class="text-mute">Группа ${state.userMeta ? escapeHtml(state.userMeta.group).replace('-', '.') : ''}</p>
                 </div>
 
                 <!-- СЕКЦИЯ: ЛЕКЦИИ -->
-                <div class="mb-10">
-                    <div class="flex items-center gap-3 mb-4">
+                <div class="mb-12">
+                    <div class="flex items-center gap-3 mb-6">
                         <div class="w-10 h-10 rounded-lg bg-mint-100 flex items-center justify-center">
                             <i class="fas fa-book text-mint-600"></i>
                         </div>
@@ -269,13 +260,13 @@ function renderMaterialsPage() {
 
                 <!-- СЕКЦИЯ: АКТИВНОСТИ -->
                 <div>
-                    <div class="flex items-center gap-3 mb-4">
+                    <div class="flex items-center gap-3 mb-6">
                         <div class="w-10 h-10 rounded-lg bg-peach-100 flex items-center justify-center">
                             <i class="fas fa-tasks text-peach-600"></i>
                         </div>
                         <h2 class="text-2xl font-bold text-ink">Активности</h2>
                     </div>
-                    <div id="activitiesList" class="grid md:grid-cols-2 gap-4">
+                    <div id="activitiesList" class="space-y-8">
                         <p class="text-mute">Загрузка...</p>
                     </div>
                 </div>
@@ -306,26 +297,54 @@ async function loadActivities() {
     const { ok, data } = await api(`/api/activities?course=${state.userMeta.course}&semester=${state.userMeta.semester}`);
     const container = document.getElementById('activitiesList');
     if (!container) return;
+
     if (!ok || !data.length) {
-        container.innerHTML = '<p class="text-mute col-span-2">Активностей пока нет.</p>';
+        container.innerHTML = '<p class="text-mute">Активностей пока нет.</p>';
         return;
     }
-    const typeIcons = { quiz: 'fa-question-circle', cipher: 'fa-key', game: 'fa-gamepad', custom: 'fa-tasks' };
-    const typeLabels = { quiz: 'Квиз', cipher: 'Шифр', game: 'Своя игра', custom: 'Авторская' };
-    container.innerHTML = data.map(a => `
-        <div class="cyber-card p-6 flex flex-col">
-            <div class="flex items-center gap-3 mb-3">
-                <div class="w-10 h-10 rounded-lg bg-peach-100 flex items-center justify-center text-peach-600">
-                    <i class="fas ${typeIcons[a.type] || 'fa-tasks'}"></i>
-                </div>
-                <div>
-                    <h3 class="font-bold text-ink">${escapeHtml(a.title)}</h3>
-                    <span class="text-[10px] uppercase tracking-wider text-mute font-semibold">${typeLabels[a.type] || a.type}</span>
+
+    const groupLabel = state.userMeta.group.replace('-', '.');
+    const is31 = state.userMeta.group === '3-1';
+
+    // Определяем порядок и названия блоков
+    const types = [
+        { key: 'custom', label: 'Задачи', icon: 'fa-file-alt', color: 'text-mint-600', bg: 'bg-mint-100' },
+        ...(is31 ? [{ key: 'cipher', label: 'Задачи на шифры', icon: 'fa-key', color: 'text-blush-600', bg: 'bg-blush-100' }] : []),
+        { key: 'quiz', label: 'Квизы', icon: 'fa-question-circle', color: 'text-peach-600', bg: 'bg-peach-100' },
+        { key: 'game', label: 'Своя игра', icon: 'fa-gamepad', color: 'text-mint-600', bg: 'bg-mint-100' }
+    ];
+
+    let html = '';
+
+    for (const t of types) {
+        const items = data.filter(a => a.type === t.key);
+        if (!items.length) continue; // Пропускаем пустые разделы
+
+        html += `
+            <div class="mb-6">
+                <h3 class="text-xl font-bold text-ink mb-4 flex items-center gap-2">
+                    <span class="w-8 h-8 rounded-lg ${t.bg} flex items-center justify-center">
+                        <i class="fas ${t.icon} ${t.color} text-sm"></i>
+                    </span>
+                    ${t.label}
+                </h3>
+                <div class="grid md:grid-cols-2 gap-4">
+                    ${items.map(a => `
+                        <div class="cyber-card p-5 flex flex-col">
+                            <h4 class="font-bold text-ink mb-2">${escapeHtml(a.title)}</h4>
+                            <p class="text-sm text-mute flex-1 whitespace-pre-wrap">${escapeHtml(a.description || '')}</p>
+                        </div>
+                    `).join('')}
                 </div>
             </div>
-            <p class="text-sm text-mute flex-1 whitespace-pre-wrap">${escapeHtml(a.description || '')}</p>
-        </div>
-    `).join('');
+        `;
+    }
+
+    if (!html) {
+        html = '<p class="text-mute">Активностей пока нет.</p>';
+    }
+
+    container.innerHTML = html;
 }
 
 // ============ ПАНЕЛЬ ПРЕПОДАВАТЕЛЯ ============
@@ -407,10 +426,10 @@ function renderTeacherDashboard() {
                                 </select>
                             </div>
                             <select id="actType" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                                <option value="quiz">Квиз</option>
+                                <option value="custom">Задача</option>
                                 <option value="cipher">Задача на шифр</option>
+                                <option value="quiz">Квиз</option>
                                 <option value="game">Своя игра</option>
-                                <option value="custom">Авторская задача</option>
                             </select>
                             <input type="text" id="actTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название" required />
                             <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="4" placeholder="Описание / условие..." required></textarea>
@@ -445,7 +464,7 @@ async function loadStats() {
     const total = data.total || 0;
     container.innerHTML = [
         `<div class="cyber-card p-4"><div class="text-mute text-xs uppercase tracking-wider">Всего</div><div class="text-2xl font-bold text-ink">${total}</div></div>`,
-        ...groups.map(g => `<div class="cyber-card p-4"><div class="text-mute text-xs uppercase tracking-wider">${escapeHtml(g.group_label)}</div><div class="text-2xl font-bold text-ink">${g.count}</div></div>`)
+        ...groups.map(g => `<div class="cyber-card p-4"><div class="text-mute text-xs uppercase tracking-wider">${escapeHtml(g.group_label).replace('-', '.')}</div><div class="text-2xl font-bold text-ink">${g.count}</div></div>`)
     ].join('');
 }
 
@@ -461,7 +480,7 @@ async function loadStudents() {
     container.innerHTML = Object.entries(groups).map(([group, list]) => `
         <div class="border border-sand-200 rounded-lg p-4 bg-sand-50">
             <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
-                <h3 class="font-bold text-ink">Группа ${escapeHtml(group)} <span class="text-mute font-normal">(${list.length})</span></h3>
+                <h3 class="font-bold text-ink">Группа ${escapeHtml(group).replace('-', '.')} <span class="text-mute font-normal">(${list.length})</span></h3>
                 <button onclick="cleanupGroup('${group}')" class="text-sm text-blush-500 font-medium"><i class="fas fa-trash mr-1"></i>Удалить группу</button>
             </div>
             <div class="overflow-x-auto">
@@ -529,15 +548,39 @@ async function loadTeacherActivities() {
     const container = document.getElementById('teacherActivitiesList');
     if (!container) return;
     if (!ok || !data.length) { container.innerHTML = '<p class="text-mute text-sm">Пусто.</p>'; return; }
-    container.innerHTML = data.map(a => `
-        <div class="cyber-card p-3 flex justify-between items-start">
-            <div class="min-w-0">
-                <h4 class="font-bold text-sm text-ink truncate">${escapeHtml(a.title)}</h4>
-                <p class="text-xs text-mute mt-1">${a.course}-${a.semester} · ${a.type}</p>
-            </div>
-            <button onclick="deleteActivity(${a.id})" class="text-blush-500 ml-2"><i class="fas fa-trash text-sm"></i></button>
-        </div>
-    `).join('');
+
+    // Группируем по группам (course-semester)
+    const groups = {};
+    for (const a of data) {
+        const key = `${a.course}-${a.semester}`;
+        if (!groups[key]) groups[key] = [];
+        groups[key].push(a);
+    }
+
+    const typeLabels = { quiz: 'Квиз', cipher: 'Шифр', game: 'Своя игра', custom: 'Задача' };
+    const typeOrder = { custom: 1, cipher: 2, quiz: 3, game: 4 };
+
+    let html = '';
+    for (const [group, items] of Object.entries(groups)) {
+        html += `<div class="mb-6 bg-sand-50 border border-sand-200 rounded-lg p-4"><h4 class="font-bold text-ink mb-3 text-lg">Группа ${group.replace('-', '.')}</h4>`;
+        
+        // Сортируем по типам
+        items.sort((a, b) => (typeOrder[a.type] || 99) - (typeOrder[b.type] || 99));
+
+        for (const a of items) {
+            html += `
+                <div class="flex justify-between items-start py-2 border-b border-sand-200 last:border-0">
+                    <div class="min-w-0">
+                        <p class="font-medium text-sm text-ink truncate">${escapeHtml(a.title)}</p>
+                        <p class="text-xs text-mute">${typeLabels[a.type] || a.type}</p>
+                    </div>
+                    <button onclick="deleteActivity(${a.id})" class="text-blush-500 ml-2 p-1 hover:bg-blush-100 rounded transition"><i class="fas fa-trash text-xs"></i></button>
+                </div>
+            `;
+        }
+        html += `</div>`;
+    }
+    container.innerHTML = html;
 }
 
 async function deleteActivity(id) {
@@ -557,7 +600,7 @@ async function handleLogin(e) {
         state.currentUser = data.username; state.userId = data.userId;
         if (state.role === 'student') {
             state.userMeta = { course: data.course, semester: data.semester, group: data.group };
-            navigate('materials'); // Студента кидаем сразу на материалы
+            navigate('materials');
         } else navigate('teacher');
     } else {
         const err = document.getElementById('loginError');
