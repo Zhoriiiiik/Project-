@@ -10,7 +10,7 @@ let state = {
     userMeta: null,
     experience: 0,
     activityId: null,
-    activityFilter: 'all' // Фильтр активностей
+    activityFilter: 'all' // Фильтр активностей (совпадает с id таба)
 };
 
 // ============ ВСПОМОГАТЕЛЬНЫЕ ============
@@ -29,25 +29,25 @@ async function api(path, opts = {}) {
     return { ok: res.ok, data: data || {}, status: res.status };
 }
 
-// Иконки типов файлов
+// Иконки типов файлов (пастельная палитра, без синего и оранжевого)
 function getFileIcon(fileName) {
     if (!fileName) return null;
     const ext = fileName.split('.').pop().toLowerCase();
-    if (['pdf'].includes(ext)) return { icon: 'fa-file-pdf', color: 'text-red-500', bg: 'bg-red-50' };
-    if (['doc', 'docx'].includes(ext)) return { icon: 'fa-file-word', color: 'text-blue-500', bg: 'bg-blue-50' };
-    if (['xls', 'xlsx'].includes(ext)) return { icon: 'fa-file-excel', color: 'text-green-500', bg: 'bg-green-50' };
-    if (['zip', 'rar', '7z', 'tar'].includes(ext)) return { icon: 'fa-file-archive', color: 'text-yellow-600', bg: 'bg-yellow-50' };
-    if (['py'].includes(ext)) return { icon: 'fa-file-code', color: 'text-yellow-500', bg: 'bg-yellow-50' };
-    if (['js', 'ts'].includes(ext)) return { icon: 'fa-file-code', color: 'text-yellow-400', bg: 'bg-yellow-50' };
-    if (['html', 'css', 'json'].includes(ext)) return { icon: 'fa-file-code', color: 'text-orange-500', bg: 'bg-orange-50' };
-    return { icon: 'fa-file', color: 'text-gray-500', bg: 'bg-gray-50' };
+    if (['pdf'].includes(ext)) return { icon: 'fa-file-pdf', color: 'text-blush-500', bg: 'bg-blush-50' };
+    if (['doc', 'docx'].includes(ext)) return { icon: 'fa-file-word', color: 'text-lav-500', bg: 'bg-lav-50' };
+    if (['xls', 'xlsx'].includes(ext)) return { icon: 'fa-file-excel', color: 'text-mint-600', bg: 'bg-mint-50' };
+    if (['zip', 'rar', '7z', 'tar'].includes(ext)) return { icon: 'fa-file-archive', color: 'text-sand-500', bg: 'bg-sand-100' };
+    if (['py'].includes(ext)) return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
+    if (['js', 'ts'].includes(ext)) return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
+    if (['html', 'css', 'json'].includes(ext)) return { icon: 'fa-file-code', color: 'text-peach-600', bg: 'bg-peach-50' };
+    return { icon: 'fa-file', color: 'text-mute', bg: 'bg-sand-100' };
 }
 
 const TYPE_CONFIG = {
-    custom: { label: 'Задача', icon: 'fa-pen-fancy', bg: 'bg-mint-50', border: 'border-mint-200', text: 'text-mint-700', iconBg: 'bg-mint-100' },
-    cipher: { label: 'Шифры', icon: 'fa-key', bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100' },
-    quiz:   { label: 'Квиз', icon: 'fa-question', bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100' },
-    game:   { label: 'Своя игра', icon: 'fa-dice', bg: 'bg-sand-50', border: 'border-sand-300', text: 'text-ink', iconBg: 'bg-sand-200' }
+    custom: { label: 'Задача',   icon: 'fa-pen-fancy', bg: 'bg-mint-50',  border: 'border-mint-200',  text: 'text-mint-700',  iconBg: 'bg-mint-100' },
+    cipher: { label: 'Шифры',    icon: 'fa-key',       bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100' },
+    quiz:   { label: 'Квиз',     icon: 'fa-question',  bg: 'bg-lav-50',   border: 'border-lav-200',   text: 'text-lav-700',   iconBg: 'bg-lav-100' },
+    game:   { label: 'Своя игра',icon: 'fa-dice',      bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100' }
 };
 
 // ============ ШАПКА ============
@@ -73,7 +73,7 @@ function renderHeader() {
                     ${!isTeacher ? `
                     <div class="flex items-center gap-2 sm:gap-3">
                         <button onclick="navigate('leaderboard')" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition ${state.currentPage === 'leaderboard' ? 'bg-sand-200 text-ink' : 'text-mute hover:bg-sand-100'}">
-                            <i class="fas fa-trophy text-yellow-500"></i><span class="hidden sm:inline">Рейтинг</span>
+                            <i class="fas fa-trophy text-peach-500"></i><span class="hidden sm:inline">Рейтинг</span>
                         </button>
                         <button onclick="navigate('profile')" class="flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-sand-100 transition">
                             <div class="w-9 h-9 rounded-full bg-gradient-to-br from-peach-400 to-peach-600 flex items-center justify-center shadow-md">
@@ -81,12 +81,12 @@ function renderHeader() {
                             </div>
                             <span class="hidden md:inline text-sm text-ink font-semibold">${escapeHtml(state.currentUser || '')}</span>
                         </button>
-                        <button onclick="logout()" class="w-9 h-9 rounded-xl flex items-center justify-center text-blush-500 hover:bg-blush-50 transition" title="Выйти">
+                        <button onclick="logout()" class="w-9 h-9 rounded-xl flex items-center justify-center text-blush-400 hover:bg-blush-50 transition" title="Выйти">
                             <i class="fas fa-sign-out-alt"></i>
                         </button>
                     </div>
                     ` : `
-                    <button onclick="logout()" class="px-3 py-2 text-sm font-medium text-blush-500 hover:bg-blush-50 rounded-lg transition">
+                    <button onclick="logout()" class="px-3 py-2 text-sm font-medium text-blush-400 hover:bg-blush-50 rounded-lg transition">
                         <i class="fas fa-sign-out-alt mr-1"></i>Выйти
                     </button>
                     `}
@@ -118,7 +118,7 @@ function renderLoginPage() {
                         <button type="button" onclick="switchLoginRole('teacher')" class="${tabBase} ${!isStudent ? 'border-peach-400 text-peach-600' : 'border-transparent text-mute hover:text-ink'}">Преподаватель</button>
                     </div>
                     <form id="loginForm" class="space-y-5">
-                        <div id="loginError" class="hidden bg-blush-50 border border-blush-200 text-blush-500 p-3 rounded-lg text-sm"></div>
+                        <div id="loginError" class="hidden bg-blush-50 border border-blush-200 text-blush-600 p-3 rounded-lg text-sm"></div>
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Имя пользователя</label>
                             <div class="relative">
@@ -155,7 +155,7 @@ function renderRegisterPage() {
                         <p class="text-mute text-sm">Присоединяйся к группе</p>
                     </div>
                     <form id="registerForm" class="space-y-4">
-                        <div id="registerError" class="hidden bg-blush-50 border border-blush-200 text-blush-500 p-3 rounded-lg text-sm"></div>
+                        <div id="registerError" class="hidden bg-blush-50 border border-blush-200 text-blush-600 p-3 rounded-lg text-sm"></div>
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Имя пользователя</label>
                             <input type="text" id="registerUsername" class="w-full px-4 py-3 bg-white border border-sand-300 rounded-lg outline-none focus:border-mint-400 focus:ring-2 focus:ring-mint-200 transition" placeholder="username" required />
@@ -196,8 +196,8 @@ function renderRegisterPage() {
 function renderProfilePage() {
     const meta = state.userMeta || {};
     return `
-        <div class="w-full px-4 py-8 fade-in flex justify-center">
-            <div class="w-full max-w-4xl">
+        <div class="w-full px-4 lg:px-6 xl:px-8 py-8 fade-in">
+            <div class="w-full max-w-6xl mx-auto">
                 <h1 class="text-3xl font-bold mb-6 text-ink">Профиль</h1>
                 <div class="grid md:grid-cols-2 gap-6">
                     <div class="cyber-card p-6 relative overflow-hidden">
@@ -218,7 +218,7 @@ function renderProfilePage() {
                                     <span class="text-2xl font-extrabold text-peach-600">${state.experience} XP</span>
                                 </div>
                                 <div class="h-2 bg-white rounded-full overflow-hidden">
-                                    <div class="h-full bg-gradient-to-r from-peach-400 to-peach-600 rounded-full transition-all" style="width: ${Math.min(100, (state.experience / 500) * 100)}%"></div>
+                                    <div class="h-full bg-gradient-to-r from-peach-300 to-peach-500 rounded-full transition-all" style="width: ${Math.min(100, (state.experience / 500) * 100)}%"></div>
                                 </div>
                             </div>
                         </div>
@@ -226,7 +226,7 @@ function renderProfilePage() {
                     <div class="cyber-card p-6">
                         <h3 class="text-lg font-bold text-ink mb-4"><i class="fas fa-key text-peach-500 mr-2"></i>Смена пароля</h3>
                         <form id="changePasswordForm" class="space-y-4">
-                            <div id="changePassError" class="hidden bg-blush-50 border border-blush-200 text-blush-500 p-3 rounded-lg text-sm"></div>
+                            <div id="changePassError" class="hidden bg-blush-50 border border-blush-200 text-blush-600 p-3 rounded-lg text-sm"></div>
                             <div id="changePassSuccess" class="hidden bg-mint-50 border border-mint-200 text-mint-600 p-3 rounded-lg text-sm"></div>
                             <input type="password" id="currentPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Текущий пароль" required />
                             <input type="password" id="newPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Новый пароль" required />
@@ -240,55 +240,64 @@ function renderProfilePage() {
 
 // ============ МАТЕРИАЛЫ ============
 function renderMaterialsPage() {
+    const isCipherAllowed = state.userMeta && state.userMeta.group === '3-1';
     return `
-        <div class="w-full px-2 sm:px-4 lg:px-6 2xl:px-8 py-8 fade-in">
-            <div class="w-full max-w-7xl mx-auto">
-                <!-- Hero -->
-                <div class="mb-8 p-6 rounded-2xl bg-gradient-to-r from-peach-500 via-peach-600 to-blush-500 text-white shadow-xl shadow-peach-200 relative overflow-hidden">
-                    <div class="absolute top-0 right-0 w-64 h-64 bg-white rounded-full blur-3xl opacity-20 -mr-20 -mt-20"></div>
-                    <div class="absolute bottom-0 left-0 w-64 h-64 bg-white rounded-full blur-3xl opacity-10 -ml-20 -mb-20"></div>
-                    <div class="relative flex items-center justify-between flex-wrap gap-4">
-                        <div>
-                            <p class="text-white/80 text-sm font-medium uppercase tracking-wider">${state.userMeta ? escapeHtml(state.userMeta.group).replace('-', '.') : ''}</p>
-                            <h1 class="text-3xl font-bold mt-1">Учебный материал</h1>
-                        </div>
-                        <div class="bg-white/20 backdrop-blur rounded-xl px-4 py-2 border border-white/30">
-                            <div class="text-xs uppercase tracking-wider text-white/80">Твой опыт</div>
-                            <div class="text-2xl font-extrabold">${state.experience} XP</div>
-                        </div>
+        <div class="w-full px-4 lg:px-6 xl:px-8 2xl:px-10 py-6 fade-in">
+            <!-- Hero -->
+            <div class="mb-8 p-6 rounded-2xl bg-gradient-to-r from-peach-100 via-peach-200 to-lav-100 text-ink shadow-lg shadow-peach-100/50 border border-peach-200 relative overflow-hidden">
+                <div class="absolute top-0 right-0 w-64 h-64 bg-white rounded-full blur-3xl opacity-40 -mr-20 -mt-20"></div>
+                <div class="absolute bottom-0 left-0 w-64 h-64 bg-white rounded-full blur-3xl opacity-30 -ml-20 -mb-20"></div>
+                <div class="relative flex items-center justify-between flex-wrap gap-4">
+                    <div>
+                        <p class="text-peach-700 text-sm font-bold uppercase tracking-wider">${state.userMeta ? escapeHtml(state.userMeta.group).replace('-', '.') : ''}</p>
+                        <h1 class="text-3xl font-bold mt-1">Учебный материал</h1>
+                    </div>
+                    <div class="bg-white/70 backdrop-blur rounded-xl px-4 py-2 border border-white">
+                        <div class="text-xs uppercase tracking-wider text-mute font-semibold">Твой опыт</div>
+                        <div class="text-2xl font-extrabold text-peach-600">${state.experience} XP</div>
                     </div>
                 </div>
+            </div>
 
-                <!-- ТЕОРИЯ -->
-                <div class="mb-12">
-                    <div class="flex items-center gap-3 mb-4">
-                        <div class="w-9 h-9 rounded-lg bg-mint-100 flex items-center justify-center"><i class="fas fa-book text-mint-600"></i></div>
-                        <h2 class="text-2xl font-bold text-ink">Теория</h2>
-                    </div>
-                    <div id="lecturesList" class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        <p class="text-mute">Загрузка...</p>
-                    </div>
+            <!-- ТЕОРИЯ -->
+            <div class="mb-12">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="w-9 h-9 rounded-lg bg-mint-100 flex items-center justify-center"><i class="fas fa-book text-mint-600"></i></div>
+                    <h2 class="text-2xl font-bold text-ink">Теория</h2>
+                </div>
+                <div id="lecturesList" class="grid md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
+                    <p class="text-mute">Загрузка...</p>
+                </div>
+            </div>
+
+            <!-- АКТИВНОСТИ (табы) -->
+            <div>
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="w-9 h-9 rounded-lg bg-peach-100 flex items-center justify-center"><i class="fas fa-tasks text-peach-600"></i></div>
+                    <h2 class="text-2xl font-bold text-ink">Активности</h2>
                 </div>
 
-                <!-- АКТИВНОСТИ (с фильтрами) -->
-                <div>
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-                        <div class="flex items-center gap-3">
-                            <div class="w-9 h-9 rounded-lg bg-peach-100 flex items-center justify-center"><i class="fas fa-tasks text-peach-600"></i></div>
-                            <h2 class="text-2xl font-bold text-ink">Активности</h2>
-                        </div>
-                        <!-- Фильтры -->
-                        <div class="flex flex-wrap gap-2" id="activityFilters">
-                            <button onclick="setFilter('all')" class="filter-btn ${state.activityFilter === 'all' ? 'active' : ''}">Все</button>
-                            <button onclick="setFilter('custom')" class="filter-btn ${state.activityFilter === 'custom' ? 'active' : ''}">Задачи</button>
-                            ${state.userMeta && state.userMeta.group === '3-1' ? `<button onclick="setFilter('cipher')" class="filter-btn ${state.activityFilter === 'cipher' ? 'active' : ''}">Шифры</button>` : ''}
-                            <button onclick="setFilter('quiz')" class="filter-btn ${state.activityFilter === 'quiz' ? 'active' : ''}">Квизы</button>
-                            <button onclick="setFilter('game')" class="filter-btn ${state.activityFilter === 'game' ? 'active' : ''}">Своя игра</button>
-                        </div>
-                    </div>
-                    <div id="activitiesGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-                        <p class="text-mute">Загрузка...</p>
-                    </div>
+                <!-- Табы -->
+                <div class="flex flex-wrap gap-2 mb-6" id="activityFilters">
+                    <button onclick="setFilter('all')" class="tab-btn ${state.activityFilter === 'all' ? 'active' : ''}">
+                        <i class="fas fa-th-large"></i> Все
+                    </button>
+                    <button onclick="setFilter('custom')" class="tab-btn ${state.activityFilter === 'custom' ? 'active' : ''}">
+                        <i class="fas fa-pen-fancy"></i> Задачи
+                    </button>
+                    ${isCipherAllowed ? `<button onclick="setFilter('cipher')" class="tab-btn ${state.activityFilter === 'cipher' ? 'active' : ''}">
+                        <i class="fas fa-key"></i> Шифры
+                    </button>` : ''}
+                    <button onclick="setFilter('quiz')" class="tab-btn ${state.activityFilter === 'quiz' ? 'active' : ''}">
+                        <i class="fas fa-question"></i> Квизы
+                    </button>
+                    <button onclick="setFilter('game')" class="tab-btn ${state.activityFilter === 'game' ? 'active' : ''}">
+                        <i class="fas fa-dice"></i> Своя игра
+                    </button>
+                </div>
+
+                <div id="activitiesGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
+                    <p class="text-mute">Загрузка...</p>
                 </div>
             </div>
         </div>`;
@@ -307,7 +316,7 @@ async function loadMaterials() {
 
     if (profRes.ok) {
         state.experience = Number(profRes.data.experience) || 0;
-        const heroXp = document.querySelector('.text-2xl.font-extrabold');
+        const heroXp = document.querySelector('.text-2xl.font-extrabold.text-peach-600');
         if (heroXp) heroXp.textContent = `${state.experience} XP`;
     }
 
@@ -328,25 +337,24 @@ async function loadMaterials() {
 
 function setFilter(type) {
     state.activityFilter = type;
-    // Обновляем активный класс на кнопках
-    document.querySelectorAll('.filter-btn').forEach(btn => {
-        btn.classList.remove('active');
+    // Обновляем активный класс на табах
+    document.querySelectorAll('#activityFilters .tab-btn').forEach(btn => {
+        const onclick = btn.getAttribute('onclick') || '';
+        if (onclick.includes(`'${type}'`)) btn.classList.add('active');
+        else btn.classList.remove('active');
     });
-    const btn = Array.from(document.querySelectorAll('.filter-btn')).find(b => b.getAttribute('onclick')?.includes(`'${type}'`));
-    if (btn) btn.classList.add('active');
-    
     renderActivityGrid();
 }
 
 function renderActivityGrid() {
     const grid = document.getElementById('activitiesGrid');
     if (!grid) return;
-    
+
     let filtered = _allActivities;
     if (state.activityFilter !== 'all') {
         filtered = _allActivities.filter(a => a.type === state.activityFilter);
     }
-    
+
     if (!filtered.length) {
         grid.innerHTML = '<p class="text-mute col-span-full">В этой категории пока пусто.</p>';
         return;
@@ -366,7 +374,7 @@ function renderActivityGrid() {
                 <div class="z-10 relative mt-2">
                     <span class="text-[10px] uppercase tracking-wider font-bold opacity-70">${cfg.label}</span>
                     <h3 class="font-bold text-ink text-sm mt-1 line-clamp-2 leading-snug">${escapeHtml(a.title)}</h3>
-                    <div class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold bg-white/60 rounded-full px-2 py-0.5">
+                    <div class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold bg-white/70 rounded-full px-2 py-0.5 text-ink">
                         <i class="fas fa-star text-yellow-500"></i> ${a.xp || 10} XP
                     </div>
                 </div>
@@ -378,8 +386,8 @@ function renderActivityGrid() {
 // ============ СТРАНИЦА АКТИВНОСТИ ============
 function renderActivityPage() {
     return `
-        <div class="w-full px-2 sm:px-4 py-8 fade-in flex justify-center">
-            <div class="w-full max-w-3xl">
+        <div class="w-full px-4 lg:px-6 xl:px-8 py-8 fade-in">
+            <div class="w-full max-w-5xl mx-auto">
                 <button onclick="navigate('materials')" class="text-sm text-mute hover:text-ink mb-4 inline-flex items-center gap-2 transition">
                     <i class="fas fa-arrow-left"></i> Назад
                 </button>
@@ -395,18 +403,18 @@ async function loadActivity() {
     const { ok, data } = await api(`/api/activities/${state.activityId}`);
     const container = document.getElementById('activityContent');
     if (!container) return;
-    if (!ok) { container.innerHTML = '<p class="text-blush-500">Ошибка</p>'; return; }
+    if (!ok) { container.innerHTML = '<p class="text-blush-600">Ошибка</p>'; return; }
 
     const cfg = TYPE_CONFIG[data.type] || TYPE_CONFIG.custom;
     const fileIcon = data.file_name ? getFileIcon(data.file_name) : null;
-    
+
     // Генерируем кнопку скачивания, если есть file_data
     let downloadBtn = '';
     if (data.file_data && data.file_name) {
         downloadBtn = `
-            <div class="mt-6 p-4 rounded-xl border border-sand-200 bg-sand-50 flex items-center justify-between gap-4">
-                <div class="flex items-center gap-3">
-                    <div class="w-12 h-12 rounded-lg ${fileIcon.bg} flex items-center justify-center text-2xl ${fileIcon.color}">
+            <div class="mt-6 p-4 rounded-xl border border-sand-200 bg-sand-50 flex items-center justify-between gap-4 flex-wrap">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-12 h-12 rounded-lg ${fileIcon.bg} flex items-center justify-center text-2xl ${fileIcon.color} shrink-0">
                         <i class="fas ${fileIcon.icon}"></i>
                     </div>
                     <div class="min-w-0">
@@ -414,7 +422,7 @@ async function loadActivity() {
                         <div class="text-xs text-mute">Прикрепленный файл</div>
                     </div>
                 </div>
-                <a href="data:application/octet-stream;base64,${data.file_data}" download="${escapeHtml(data.file_name)}" class="px-4 py-2 bg-white border border-sand-300 rounded-lg text-sm font-medium hover:bg-sand-100 transition flex items-center gap-2">
+                <a href="data:application/octet-stream;base64,${data.file_data}" download="${escapeHtml(data.file_name)}" class="px-4 py-2 bg-white border border-sand-300 rounded-lg text-sm font-medium hover:bg-sand-100 transition flex items-center gap-2 shrink-0">
                     <i class="fas fa-download"></i> Скачать
                 </a>
             </div>
@@ -423,13 +431,13 @@ async function loadActivity() {
 
     container.innerHTML = `
         <div class="cyber-card overflow-hidden">
-            <div class="bg-gradient-to-r ${cfg.bg} p-8 relative border-b ${cfg.border}">
+            <div class="bg-gradient-to-r ${cfg.bg} to-white p-8 relative border-b ${cfg.border}">
                 <div class="relative">
-                    <div class="inline-flex items-center gap-2 bg-white/60 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${cfg.text} mb-3">
+                    <div class="inline-flex items-center gap-2 bg-white/80 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${cfg.text} mb-3">
                         <i class="fas ${cfg.icon}"></i> ${cfg.label}
                     </div>
                     <h1 class="text-3xl font-extrabold text-ink">${escapeHtml(data.title)}</h1>
-                    <div class="mt-3 inline-flex items-center gap-2 bg-white/70 rounded-full px-3 py-1 text-sm font-bold text-ink">
+                    <div class="mt-3 inline-flex items-center gap-2 bg-white/80 rounded-full px-3 py-1 text-sm font-bold text-ink">
                         <i class="fas fa-star text-yellow-500"></i> ${data.xp || 10} XP
                     </div>
                 </div>
@@ -451,7 +459,7 @@ async function completeActivity() {
     const { ok, data } = await api(`/api/activities/${state.activityId}/complete`, { method: 'POST' });
     if (!ok) { alert(data.message || 'Ошибка'); return; }
     state.experience += Number(data.xp) || 0;
-    
+
     const action = document.getElementById('activityAction');
     if (action) {
         action.innerHTML = `
@@ -466,10 +474,10 @@ async function completeActivity() {
 // ============ РЕЙТИНГ ============
 function renderLeaderboardPage() {
     return `
-        <div class="w-full px-4 py-8 fade-in flex justify-center">
-            <div class="w-full max-w-2xl">
+        <div class="w-full px-4 lg:px-6 xl:px-8 py-8 fade-in">
+            <div class="w-full max-w-4xl mx-auto">
                 <div class="text-center mb-8">
-                    <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-yellow-300 to-yellow-500 rounded-2xl mb-4 shadow-lg shadow-yellow-200">
+                    <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-peach-200 to-peach-400 rounded-2xl mb-4 shadow-lg shadow-peach-200">
                         <i class="fas fa-trophy text-white text-2xl"></i>
                     </div>
                     <h1 class="text-3xl font-bold text-ink">Рейтинг группы</h1>
@@ -486,7 +494,7 @@ async function loadLeaderboard() {
     const { ok, data } = await api('/api/leaderboard');
     const container = document.getElementById('leaderboardList');
     if (!container) return;
-    if (!ok || !data.leaders) { container.innerHTML = '<p class="text-blush-500">Ошибка</p>'; return; }
+    if (!ok || !data.leaders) { container.innerHTML = '<p class="text-blush-600">Ошибка</p>'; return; }
 
     const medals = ['🥇', '🥈', '🥉'];
     container.innerHTML = data.leaders.map((l, i) => {
@@ -494,7 +502,7 @@ async function loadLeaderboard() {
         const rank = i + 1;
         return `
             <div class="flex items-center gap-4 p-4 rounded-xl transition ${isMe ? 'bg-gradient-to-r from-peach-50 to-peach-100 border-2 border-peach-300 shadow-md' : 'bg-white border border-sand-200'}">
-                <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg ${i < 3 ? 'bg-gradient-to-br from-yellow-100 to-yellow-300 text-yellow-800' : 'bg-sand-100 text-mute'}">
+                <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg ${i < 3 ? 'bg-gradient-to-br from-peach-100 to-peach-300 text-peach-800' : 'bg-sand-100 text-mute'}">
                     ${i < 3 ? medals[i] : rank}
                 </div>
                 <div class="flex-1 min-w-0">
@@ -526,7 +534,7 @@ function renderTeacherDashboard() {
                     <h2 class="text-lg font-bold text-ink">Студенты</h2>
                     <div class="flex gap-2">
                         <button onclick="loadStudents()" class="btn-ghost text-sm py-2 px-3"><i class="fas fa-sync-alt mr-1"></i>Обновить</button>
-                        <button onclick="cleanupAll()" class="text-sm py-2 px-3 rounded-lg bg-blush-500 text-white hover:bg-blush-600">Удалить всех</button>
+                        <button onclick="cleanupAll()" class="text-sm py-2 px-3 rounded-lg bg-blush-300 text-blush-700 hover:bg-blush-400 font-medium">Удалить всех</button>
                     </div>
                 </div>
                 <div id="studentsList" class="space-y-4">Загрузка...</div>
@@ -534,7 +542,7 @@ function renderTeacherDashboard() {
             <div class="cyber-card p-6 max-w-lg mt-6">
                 <h3 class="text-lg font-bold text-ink mb-4"><i class="fas fa-key text-peach-500 mr-2"></i>Смена пароля</h3>
                 <form id="teacherPasswordForm" class="space-y-4">
-                    <div id="teacherPassError" class="hidden bg-blush-50 border border-blush-200 text-blush-500 p-3 rounded-lg text-sm"></div>
+                    <div id="teacherPassError" class="hidden bg-blush-50 border border-blush-200 text-blush-600 p-3 rounded-lg text-sm"></div>
                     <div id="teacherPassSuccess" class="hidden bg-mint-50 border border-mint-200 text-mint-600 p-3 rounded-lg text-sm"></div>
                     <input type="password" id="teacherCurrentPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Текущий пароль" required />
                     <input type="password" id="teacherNewPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Новый пароль" required />
@@ -576,7 +584,7 @@ function renderTeacherDashboard() {
                             </select>
                             <input type="text" id="actTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название" required />
                             <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="4" placeholder="Описание / условие..." required></textarea>
-                            
+
                             <!-- Загрузка файла -->
                             <div class="border-2 border-dashed border-sand-300 rounded-lg p-4 text-center hover:bg-sand-50 transition cursor-pointer relative">
                                 <input type="file" id="actFile" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleFileSelect(this)" />
@@ -597,7 +605,7 @@ function renderTeacherDashboard() {
             </div>`;
     }
 
-    return `<div class="w-full px-2 sm:px-4 lg:px-6 2xl:px-8 py-8 fade-in flex justify-center"><div class="w-full max-w-7xl"><h1 class="text-3xl font-bold mb-6 text-ink">Панель преподавателя</h1>${tabs}${content}</div></div>`;
+    return `<div class="w-full px-4 lg:px-6 xl:px-8 2xl:px-10 py-8 fade-in"><h1 class="text-3xl font-bold mb-6 text-ink">Панель преподавателя</h1>${tabs}${content}</div>`;
 }
 
 function switchTeacherTab(tab) { state.teacherTab = tab; renderApp(); }
@@ -624,7 +632,7 @@ async function loadStudents() {
         <div class="border border-sand-200 rounded-lg p-4 bg-sand-50">
             <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
                 <h3 class="font-bold text-ink">Группа ${escapeHtml(group).replace('-', '.')} <span class="text-mute font-normal">(${list.length})</span></h3>
-                <button onclick="cleanupGroup('${group}')" class="text-sm text-blush-500"><i class="fas fa-trash mr-1"></i>Удалить</button>
+                <button onclick="cleanupGroup('${group}')" class="text-sm text-blush-400"><i class="fas fa-trash mr-1"></i>Удалить</button>
             </div>
             <table class="w-full text-sm">
                 <tbody>${list.map(s => `
@@ -632,7 +640,7 @@ async function loadStudents() {
                         <td class="py-2 pr-3 text-mute text-xs">#${s.id}</td>
                         <td class="py-2 pr-3 font-medium text-ink">${escapeHtml(s.username)}</td>
                         <td class="py-2 pr-3 text-mute text-xs">${escapeHtml(formatDate(s.registration_date))}</td>
-                        <td class="py-2 text-right"><button onclick="deleteStudent(${s.id})" class="text-blush-500"><i class="fas fa-times"></i></button></td>
+                        <td class="py-2 text-right"><button onclick="deleteStudent(${s.id})" class="text-blush-400"><i class="fas fa-times"></i></button></td>
                     </tr>`).join('')}</tbody>
             </table>
         </div>`).join('');
@@ -648,7 +656,7 @@ async function loadTeacherLectures() {
     c.innerHTML = data.map(l => `
         <div class="cyber-card p-3 flex justify-between items-start">
             <div class="min-w-0"><h4 class="font-bold text-sm text-ink truncate">${escapeHtml(l.title)}</h4><p class="text-xs text-mute mt-1">${l.course}.${l.semester}</p></div>
-            <button onclick="deleteLecture(${l.id})" class="text-blush-500 ml-2"><i class="fas fa-trash text-sm"></i></button>
+            <button onclick="deleteLecture(${l.id})" class="text-blush-400 ml-2"><i class="fas fa-trash text-sm"></i></button>
         </div>`).join('');
 }
 async function deleteLecture(id) { if (!confirm('Удалить?')) return; await api(`/api/teacher/lectures/${id}`, { method: 'DELETE' }); loadTeacherLectures(); }
@@ -673,7 +681,7 @@ async function loadTeacherActivities() {
                             <p class="text-xs text-mute">${cfg.label} · ${a.xp || 10} XP</p>
                         </div>
                     </div>
-                    <button onclick="deleteActivity(${a.id})" class="text-blush-500 ml-2"><i class="fas fa-trash text-xs"></i></button>
+                    <button onclick="deleteActivity(${a.id})" class="text-blush-400 ml-2"><i class="fas fa-trash text-xs"></i></button>
                 </div>`;
             }).join('')}
         </div>`).join('');
@@ -688,17 +696,17 @@ let _selectedFileType = null;
 function handleFileSelect(input) {
     const file = input.files[0];
     const display = document.getElementById('fileNameDisplay');
-    if (!file) { 
+    if (!file) {
         _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
         if (display) display.textContent = 'Прикрепить файл (PDF, DOCX, PY, JS...)';
-        return; 
+        return;
     }
     if (file.size > 5 * 1024 * 1024) {
         alert('Файл слишком большой (макс. 5 МБ)');
         input.value = '';
         return;
     }
-    
+
     const reader = new FileReader();
     reader.onload = function(e) {
         // Отрезаем префикс "data:mime/type;base64,"
@@ -706,7 +714,7 @@ function handleFileSelect(input) {
         _selectedFileData = base64;
         _selectedFileName = file.name;
         _selectedFileType = file.type || 'application/octet-stream';
-        
+
         const icon = getFileIcon(file.name);
         if (display) display.innerHTML = `<span class="text-peach-600 font-medium"><i class="fas ${icon.icon} mr-1"></i>${escapeHtml(file.name)}</span>`;
     };
@@ -789,27 +797,29 @@ async function handleAddActivity(e) {
     const title = document.getElementById('actTitle').value;
     const description = document.getElementById('actDesc').value;
     const xp = Number(document.getElementById('actXp').value) || 10;
-    
-    await api('/api/teacher/activities', { 
-        method: 'POST', 
-        body: JSON.stringify({ 
+
+    await api('/api/teacher/activities', {
+        method: 'POST',
+        body: JSON.stringify({
             course, semester, type, title, description, xp,
             fileData: _selectedFileData, fileName: _selectedFileName, fileType: _selectedFileType
-        }) 
+        })
     });
-    
+
     // Сброс формы и файла
     e.target.reset();
     _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
     const fileDisplay = document.getElementById('fileNameDisplay');
     if (fileDisplay) fileDisplay.textContent = 'Прикрепить файл (PDF, DOCX, PY, JS...)';
-    
+
     loadTeacherActivities();
 }
 function switchLoginRole(role) { state.loginRole = role; renderApp(); }
 function logout() {
     fetch('/api/logout', { method: 'POST' });
     state = { currentPage: 'login', teacherTab: 'students', loginRole: 'student', isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null, experience: 0, activityId: null, activityFilter: 'all' };
+    _allActivities = [];
+    _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
     navigate('login');
 }
 

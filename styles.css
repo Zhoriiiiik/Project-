@@ -1,94 +1,128 @@
 :root {
-    --sand-50:   #f8fafc; 
-    --sand-100:  #f1f5f9; 
-    --sand-200:  #e2e8f0; 
-    --sand-300:  #cbd5e1;
-    --ink: #0f172a; 
-    --mute: #64748b; 
-    --line: #e2e8f0; 
-    --white: #FFFFFF;
-    --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05); 
-    --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.08); 
+    /* ===== ПАСТЕЛЬНАЯ ПАЛИТРА ===== */
+    /* Фон / нейтрали */
+    --cream-50:  #fdf9f6;
+    --cream-100: #faf3ee;
+    --cream-200: #f3e8e0;
+    --cream-300: #e8d8cd;
+
+    /* Розовый — основной акцент */
+    --rose-50:  #fdf2f8;
+    --rose-100: #fce7f3;
+    --rose-200: #fbcfe8;
+    --rose-300: #f9a8d4;
+    --rose-400: #f472b6;
+    --rose-500: #ec4899;
+    --rose-600: #db2777;
+
+    /* Лаванда — второй акцент */
+    --lav-50:  #faf5ff;
+    --lav-100: #f3e8ff;
+    --lav-200: #e9d5ff;
+    --lav-300: #d8b4fe;
+    --lav-400: #c084fc;
+
+    /* Мята — третий акцент */
+    --mint-50:  #f0fdf4;
+    --mint-100: #dcfce7;
+    --mint-200: #bbf7d0;
+    --mint-300: #86efac;
+    --mint-400: #4ade80;
+
+    /* Коралл — ошибки / удаление */
+    --coral-50:  #fef2f2;
+    --coral-100: #fee2e2;
+    --coral-200: #fecaca;
+    --coral-300: #fca5a5;
+
+    /* Текст и линии */
+    --ink:   #2d2438;
+    --mute:  #8b85a3;
+    --line:  #ede4ee;
+    --white: #ffffff;
+
+    --shadow-sm: 0 1px 3px rgba(45, 36, 56, 0.05);
+    --shadow-md: 0 6px 20px rgba(45, 36, 56, 0.08);
     --radius: 14px;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Manrope', 'Segoe UI', 'Roboto', sans-serif; }
 
-body { 
-    background-color: var(--sand-50); 
-    color: var(--ink); 
-    min-height: 100vh; 
-    position: relative; 
-    overflow-x: hidden; 
-    -webkit-font-smoothing: antialiased; 
+body {
+    background-color: var(--cream-50);
+    color: var(--ink);
+    min-height: 100vh;
+    position: relative;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
 }
 
 /* Карточки */
-.cyber-card { 
-    background: var(--white); 
-    border: 1px solid var(--line); 
-    border-radius: var(--radius); 
-    transition: all 0.25s ease; 
-    box-shadow: var(--shadow-sm); 
+.cyber-card {
+    background: var(--white);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    transition: all 0.25s ease;
+    box-shadow: var(--shadow-sm);
 }
-.cyber-card:hover { 
-    border-color: var(--sand-300); 
-    box-shadow: var(--shadow-md); 
+.cyber-card:hover {
+    border-color: var(--cream-300);
+    box-shadow: var(--shadow-md);
 }
 
 /* Кнопки */
-.neon-button { 
-    background: #6366f1; 
-    border: none; 
-    color: var(--white); 
-    font-weight: 700; 
-    padding: 12px 28px; 
-    border-radius: 10px; 
-    transition: all 0.2s ease; 
-    cursor: pointer; 
+.neon-button {
+    background: var(--rose-300);
+    border: none;
+    color: var(--white);
+    font-weight: 700;
+    padding: 12px 28px;
+    border-radius: 10px;
+    transition: all 0.2s ease;
+    cursor: pointer;
 }
-.neon-button:hover { 
-    background: #4f46e5; 
-    transform: translateY(-1px); 
-    box-shadow: 0 6px 18px rgba(99, 102, 241, 0.35); 
+.neon-button:hover {
+    background: var(--rose-400);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(244, 114, 182, 0.35);
 }
-.neon-button:disabled { 
-    background: var(--sand-300); 
-    color: var(--mute); 
-    cursor: not-allowed; 
-    transform: none; 
-    box-shadow: none; 
-}
-
-.btn-primary { 
-    background: #6366f1; 
-    color: var(--white); 
-    font-weight: 700; 
-    padding: 12px 24px; 
-    border-radius: 10px; 
-    border: none; 
-    cursor: pointer; 
-    transition: all 0.2s ease; 
-}
-.btn-primary:hover { 
-    background: #4f46e5; 
-    transform: translateY(-1px); 
-    box-shadow: 0 6px 18px rgba(99, 102, 241, 0.3); 
+.neon-button:disabled {
+    background: var(--cream-300);
+    color: var(--mute);
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
 }
 
-.btn-ghost { 
-    background: var(--white); 
-    color: var(--ink); 
-    font-weight: 600; 
-    padding: 12px 24px; 
-    border-radius: 10px; 
-    border: 1px solid var(--line); 
-    cursor: pointer; 
-    transition: all 0.2s ease; 
+.btn-primary {
+    background: var(--rose-300);
+    color: var(--white);
+    font-weight: 700;
+    padding: 12px 24px;
+    border-radius: 10px;
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s ease;
 }
-.btn-ghost:hover { 
-    background: var(--sand-100); 
-    border-color: var(--sand-300); 
+.btn-primary:hover {
+    background: var(--rose-400);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(244, 114, 182, 0.3);
+}
+
+.btn-ghost {
+    background: var(--white);
+    color: var(--ink);
+    font-weight: 600;
+    padding: 12px 24px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+.btn-ghost:hover {
+    background: var(--cream-100);
+    border-color: var(--cream-300);
 }
 
 /* Плитка активностей */
@@ -103,18 +137,18 @@ body {
     cursor: pointer;
     position: relative;
     overflow: hidden;
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    box-shadow: 0 2px 8px rgba(45, 36, 56, 0.04);
 }
 .tile-card:hover {
     transform: translateY(-6px) scale(1.02);
-    box-shadow: 0 16px 32px rgba(15, 23, 42, 0.12);
+    box-shadow: 0 16px 32px rgba(45, 36, 56, 0.12);
 }
 .tile-card::after {
     content: '';
     position: absolute;
     top: -40%; right: -40%;
     width: 120px; height: 120px;
-    background: rgba(255,255,255,0.35);
+    background: rgba(255, 255, 255, 0.45);
     border-radius: 50%;
     filter: blur(20px);
     pointer-events: none;
@@ -126,7 +160,7 @@ body {
     font-size: 1.1rem;
 }
 
-/* Фильтры */
+/* Круглые фильтры (оставлено для совместимости) */
 .filter-btn {
     padding: 0.4rem 1rem;
     border-radius: 9999px;
@@ -137,11 +171,39 @@ body {
     color: var(--mute);
     transition: all 0.2s;
 }
-.filter-btn:hover { background: var(--sand-100); color: var(--ink); }
+.filter-btn:hover { background: var(--cream-100); color: var(--ink); }
 .filter-btn.active {
-    background: #6366f1;
+    background: var(--rose-300);
     color: white;
-    border-color: #6366f1;
+    border-color: var(--rose-300);
+}
+
+/* Табы активностей (новое — для вкладок "Задачи / Шифры / Квизы / Своя игра") */
+.tab-btn {
+    padding: 0.65rem 1.25rem;
+    border-radius: 9999px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    border: 1px solid var(--line);
+    background: var(--white);
+    color: var(--mute);
+    transition: all 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.tab-btn:hover {
+    background: var(--cream-100);
+    color: var(--ink);
+    border-color: var(--cream-300);
+}
+.tab-btn.active {
+    background: var(--rose-300);
+    color: var(--white);
+    border-color: var(--rose-300);
+    box-shadow: 0 6px 18px rgba(249, 168, 212, 0.45);
 }
 
 /* Line clamp */
@@ -150,9 +212,9 @@ body {
 
 /* Скроллбар */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-track { background: var(--sand-100); border-radius: 6px; }
-::-webkit-scrollbar-thumb { background: var(--sand-300); border-radius: 6px; border: 2px solid var(--sand-100); }
-::-webkit-scrollbar-thumb:hover { background: var(--sand-400); }
+::-webkit-scrollbar-track { background: var(--cream-100); border-radius: 6px; }
+::-webkit-scrollbar-thumb { background: var(--cream-300); border-radius: 6px; border: 2px solid var(--cream-100); }
+::-webkit-scrollbar-thumb:hover { background: var(--mute); }
 
 /* Анимации появления */
 @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
