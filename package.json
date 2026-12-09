@@ -1,9 +1,13 @@
 {
   "name": "my-auth-app",
   "version": "1.0.0",
+  "description": "Auth app",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
+  },
+  "engines": {
+    "node": "20.x"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",
