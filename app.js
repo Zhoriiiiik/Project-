@@ -15,6 +15,23 @@ function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Функция для правильного отображения времени (из UTC в местное)
+function formatDate(dateStr) {
+    if (!dateStr) return '';
+    try {
+        // SQLite возвращает "YYYY-MM-DD HH:MM:SS" (UTC). 
+        // Заменяем пробел на T и добавляем Z, чтобы браузер понял, что это UTC
+        const isoStr = dateStr.replace(' ', 'T') + 'Z';
+        const d = new Date(isoStr);
+        return d.toLocaleString('ru-RU', {
+            day: '2-digit', month: '2-digit', year: 'numeric',
+            hour: '2-digit', minute: '2-digit'
+        });
+    } catch (e) {
+        return dateStr;
+    }
+}
+
 async function api(path, opts = {}) {
     const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
     let data = null;
@@ -340,7 +357,8 @@ function renderStudentsList(students) {
                             <tr class="border-b border-sand-200 last:border-0">
                                 <td class="py-2 pr-3 text-mute">${s.id}</td>
                                 <td class="py-2 pr-3 font-medium text-ink">${escapeHtml(s.username)}</td>
-                                <td class="py-2 pr-3 text-mute">${escapeHtml(s.registration_date || '')}</td>
+                                <!-- Используем функцию formatDate для правильного времени -->
+                                <td class="py-2 pr-3 text-mute">${escapeHtml(formatDate(s.registration_date))}</td>
                                 <td class="py-2 text-right"><button onclick="deleteStudent(${s.id})" class="text-blush-500 hover:text-blush-600"><i class="fas fa-times"></i></button></td>
                             </tr>
                         `).join('')}

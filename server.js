@@ -72,7 +72,7 @@ function rateLimit(name, max, windowMs, byUser = false) {
 // ========== ИНИЦИАЛИЗАЦИЯ ПРЕПОДАВАТЕЛЯ ==========
 async function ensureTeacherExists() {
     if (process.env.TEACHER_RESET === 'true') {
-        await teacherDb.execute('DELETE FROM teacher');
+        await teacherDb.execute({ sql: 'DELETE FROM teacher', args: [] });
         console.log('⚠️  TEACHER_RESET: старая запись преподавателя удалена');
     }
     const username = process.env.TEACHER_USERNAME;
@@ -81,7 +81,7 @@ async function ensureTeacherExists() {
         console.warn('⚠️  TEACHER_USERNAME / TEACHER_PASSWORD не заданы — учётка преподавателя не создана');
         return;
     }
-    const { rows } = await teacherDb.execute('SELECT id FROM teacher LIMIT 1');
+    const { rows } = await teacherDb.execute({ sql: 'SELECT id FROM teacher LIMIT 1', args: [] });
     if (rows.length > 0) {
         console.log('✓ Преподаватель уже настроен');
         return;
@@ -121,7 +121,7 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 // ========== HEALTH ==========
 app.get('/api/health', (req, res) => res.json({ status: 'OK', version: '2.0.0' }));
 
-// ========== РЕГИСТРАЦИЯ (только студент) ==========
+// ========== РЕГИСТРАЦИЯ ==========
 app.post('/api/register', rateLimit('register', 10, 900000), async (req, res) => {
     const { username, password, course, semester } = req.body || {};
 
@@ -165,7 +165,7 @@ app.post('/api/register', rateLimit('register', 10, 900000), async (req, res) =>
     }
 });
 
-// ========== ЛОГИН (единый, с ролью) ==========
+// ========== ЛОГИН ==========
 app.post('/api/login', rateLimit('login', 15, 900000), async (req, res) => {
     const { username, password, role } = req.body || {};
 
@@ -322,9 +322,10 @@ app.get('/api/teacher/students', requireTeacher, async (req, res) => {
 
 app.get('/api/teacher/stats', requireTeacher, async (req, res) => {
     try {
-        const { rows } = await db.execute(
-            'SELECT group_label, COUNT(*) as count FROM students GROUP BY group_label ORDER BY group_label'
-        );
+        const { rows } = await db.execute({ 
+            sql: 'SELECT group_label, COUNT(*) as count FROM students GROUP BY group_label ORDER BY group_label',
+            args: []
+        });
         const total = rows.reduce((s, r) => s + Number(r.count || 0), 0);
         res.json({ total, groups: rows });
     } catch (err) {
@@ -361,13 +362,13 @@ app.post('/api/teacher/students/cleanup', requireTeacher, async (req, res) => {
             const result = await db.execute({ sql: 'DELETE FROM students WHERE group_label = ?', args: [group] });
             res.json({ message: `Удалено студентов из группы ${group}: ${result.rowsAffected}`, deleted: Number(result.rowsAffected) });
         } else {
-            await db.execute({ sql: `DELETE FROM sessions WHERE role = 'student'` });
-            const result = await db.execute('DELETE FROM students');
+            await db.execute({ sql: `DELETE FROM sessions WHERE role = 'student'`, args: [] });
+            const result = await db.execute({ sql: 'DELETE FROM students', args: [] });
             res.json({ message: `Удалены все студенты: ${result.rowsAffected}`, deleted: Number(result.rowsAffected) });
         }
     } catch (err) {
         console.error('Cleanup error:', err);
-        res.status(500).json({ message: 'Ошибка' });
+        res.status(500).json({ message: 'Ошибка удаления' });
     }
 });
 

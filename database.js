@@ -8,7 +8,7 @@ const authToken = process.env.TURSO_AUTH_TOKEN;
 const db = createClient(authToken ? { url, authToken } : { url });
 
 async function initDb() {
-    await db.execute(`
+    await db.execute({ sql: `
         CREATE TABLE IF NOT EXISTS students (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
@@ -18,35 +18,34 @@ async function initDb() {
             group_label TEXT NOT NULL,
             registration_date DATETIME DEFAULT CURRENT_TIMESTAMP
         )
-    `);
+    `, args: [] });
 
-    await db.execute(`
+    await db.execute({ sql: `
         CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY,
             user_id INTEGER NOT NULL,
             role TEXT NOT NULL,
             expires INTEGER NOT NULL
         )
-    `);
+    `, args: [] });
 
-    await db.execute(`CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`);
-    await db.execute(`CREATE INDEX IF NOT EXISTS idx_students_group ON students(group_label)`);
+    await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`, args: [] });
+    await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_students_group ON students(group_label)`, args: [] });
 
-    // Миграция: старая таблица sessions без колонки role
-    const { rows } = await db.execute('PRAGMA table_info(sessions)');
+    const { rows } = await db.execute({ sql: 'PRAGMA table_info(sessions)', args: [] });
     const hasRole = rows.some(c => String(c.name).toLowerCase() === 'role');
     if (!hasRole) {
         console.log('⚠️  Миграция sessions: пересоздаю таблицу (старые сессии недействительны)');
-        await db.execute('DROP TABLE sessions');
-        await db.execute(`
+        await db.execute({ sql: 'DROP TABLE sessions', args: [] });
+        await db.execute({ sql: `
             CREATE TABLE sessions (
                 token TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL,
                 role TEXT NOT NULL,
                 expires INTEGER NOT NULL
             )
-        `);
-        await db.execute(`CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`);
+        `, args: [] });
+        await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`, args: [] });
     }
 }
 
