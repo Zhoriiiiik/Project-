@@ -29,23 +29,40 @@ async function initDb() {
         )
     `, args: [] });
 
+    // НОВОЕ: Таблица лекций
+    await db.execute({ sql: `
+        CREATE TABLE IF NOT EXISTS lectures (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            course INTEGER NOT NULL,
+            semester INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `, args: [] });
+
+    // НОВОЕ: Таблица активностей (заданий)
+    await db.execute({ sql: `
+        CREATE TABLE IF NOT EXISTS activities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            course INTEGER NOT NULL,
+            semester INTEGER NOT NULL,
+            type TEXT NOT NULL, 
+            title TEXT NOT NULL,
+            description TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    `, args: [] });
+
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`, args: [] });
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_students_group ON students(group_label)`, args: [] });
 
     const { rows } = await db.execute({ sql: 'PRAGMA table_info(sessions)', args: [] });
     const hasRole = rows.some(c => String(c.name).toLowerCase() === 'role');
     if (!hasRole) {
-        console.log('⚠️  Миграция sessions: пересоздаю таблицу (старые сессии недействительны)');
+        console.log('⚠️  Миграция sessions: пересоздаю таблицу');
         await db.execute({ sql: 'DROP TABLE sessions', args: [] });
-        await db.execute({ sql: `
-            CREATE TABLE sessions (
-                token TEXT PRIMARY KEY,
-                user_id INTEGER NOT NULL,
-                role TEXT NOT NULL,
-                expires INTEGER NOT NULL
-            )
-        `, args: [] });
-        await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`, args: [] });
+        await db.execute({ sql: `CREATE TABLE sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, role TEXT NOT NULL, expires INTEGER NOT NULL)`, args: [] });
     }
 }
 
