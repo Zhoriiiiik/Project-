@@ -1,17 +1,14 @@
 {
-  "name": "my-auth-app",
-  "version": "1.0.0",
-  "description": "Auth app",
+  "name": "cyber-journal",
+  "version": "2.0.0",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
-  "engines": {
-    "node": "20.x"
-  },
   "dependencies": {
+    "@libsql/client": "^0.14.0",
     "bcrypt": "^5.1.1",
-    "express": "^4.19.2",
-    "sqlite3": "^5.1.7"
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
   }
 }
