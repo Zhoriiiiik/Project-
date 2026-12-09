@@ -267,10 +267,11 @@ app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
     if ((!content || !String(content).trim()) && !fileData) {
         return res.status(400).json({ message: 'Добавьте текст лекции или PDF-файл' });
     }
+    // ИСПРАВЛЕНИЕ: content || '' вместо content || null, чтобы не падало на NOT NULL
     await db.execute({
         sql: 'INSERT INTO lectures (course, semester, title, content, file_data, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
         args: [
-            Number(course), Number(semester), String(title).trim(), content || null,
+            Number(course), Number(semester), String(title).trim(), content || '',
             fileData || null, fileName || null, fileType || null
         ]
     });
@@ -323,9 +324,10 @@ app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
     if (type === 'cipher' && !(c === 3 && s === 1)) {
         return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
     }
+    // ИСПРАВЛЕНИЕ: description || '' чтобы избежать NOT NULL (если такое ограничение есть)
     await db.execute({
         sql: 'INSERT INTO activities (course, semester, type, title, description, xp, file_data, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        args: [c, s, type, title, description, Number(xp) || 10, fileData || null, fileName || null, fileType || null]
+        args: [c, s, type, title, description || '', Number(xp) || 10, fileData || null, fileName || null, fileType || null]
     });
     res.json({ message: 'OK' });
 });
