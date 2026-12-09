@@ -1,7 +1,7 @@
 // ============ СОСТОЯНИЕ ============
 let state = {
-    currentPage: 'login', // 'login', 'register', 'profile', 'theory', 'activities', 'teacher'
-    teacherTab: 'students', // 'students', 'theory', 'activities'
+    currentPage: 'login',   // 'login', 'register', 'profile', 'materials', 'teacher'
+    teacherTab: 'students', // 'students', 'materials'
     loginRole: 'student',
     isAuthenticated: false,
     role: null,
@@ -35,21 +35,21 @@ async function api(path, opts = {}) {
 function renderHeader() {
     if (!state.isAuthenticated) return '';
     const isTeacher = state.role === 'teacher';
-    
+    const homePage = isTeacher ? 'teacher' : 'materials';
+    const profilePage = isTeacher ? 'teacher' : 'profile';
+
     const studentNav = !isTeacher ? `
-        <div class="hidden md:flex items-center gap-4 mr-6">
-            <button onclick="navigate('profile')" class="text-sm font-medium ${state.currentPage === 'profile' ? 'text-peach-600' : 'text-mute hover:text-ink'}">Профиль</button>
-            <button onclick="navigate('theory')" class="text-sm font-medium ${state.currentPage === 'theory' ? 'text-peach-600' : 'text-mute hover:text-ink'}">Теория</button>
-            <button onclick="navigate('activities')" class="text-sm font-medium ${state.currentPage === 'activities' ? 'text-peach-600' : 'text-mute hover:text-ink'}">Активности</button>
-        </div>
+        <button onclick="navigate('materials')" class="text-sm font-medium px-3 py-1 rounded-lg transition ${state.currentPage === 'materials' ? 'bg-peach-100 text-peach-700' : 'text-mute hover:text-ink'}">
+            <i class="fas fa-graduation-cap mr-1"></i>Учебный материал
+        </button>
     ` : '';
 
     return `
         <header class="sticky top-0 z-50 bg-sand-50/90 backdrop-blur-md border-b border-sand-300">
             <div class="w-full px-4 xl:px-6 2xl:px-8 py-3">
                 <div class="flex items-center justify-between gap-4">
-                    <div class="flex items-center gap-4">
-                        <button onclick="navigate('${isTeacher ? 'teacher' : 'profile'}')" class="flex items-center gap-2 group">
+                    <div class="flex items-center gap-3">
+                        <button onclick="navigate('${homePage}')" class="flex items-center gap-2 group">
                             <div class="w-9 h-9 rounded-lg bg-peach-400 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
                                 <i class="fas fa-shield-alt text-white text-sm"></i>
                             </div>
@@ -61,8 +61,15 @@ function renderHeader() {
                         ${studentNav}
                     </div>
                     <div class="flex items-center gap-2">
-                        <span class="hidden md:inline text-sm text-mute font-medium">${escapeHtml(state.currentUser || '')}</span>
-                        <button onclick="logout()" class="px-3 py-2 text-sm font-medium text-blush-500 hover:bg-blush-50 rounded-lg transition" title="Выйти">
+                        <!-- Клик по аватарке/имени → профиль (для препода → панель) -->
+                        <button onclick="navigate('${profilePage}')" class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-peach-50 transition" title="${isTeacher ? 'Панель управления' : 'Мой профиль'}">
+                            <div class="w-9 h-9 rounded-full bg-peach-100 flex items-center justify-center border border-peach-200">
+                                <i class="fas fa-user text-peach-600 text-sm"></i>
+                            </div>
+                            <span class="hidden md:inline text-sm text-ink font-medium">${escapeHtml(state.currentUser || '')}</span>
+                        </button>
+                        <!-- Кнопка выхода -->
+                        <button onclick="logout()" class="px-2 py-2 text-blush-500 hover:bg-blush-50 rounded-lg transition" title="Выйти">
                             <i class="fas fa-sign-out-alt"></i>
                         </button>
                     </div>
@@ -72,7 +79,7 @@ function renderHeader() {
     `;
 }
 
-// ============ СТРАНИЦЫ АВТОРИЗАЦИИ ============
+// ============ ЛОГИН ============
 function renderLoginPage() {
     const isStudent = state.loginRole === 'student';
     const tabBase = 'flex-1 py-3 font-semibold border-b-2 transition text-sm flex items-center justify-center gap-2';
@@ -126,6 +133,7 @@ function renderLoginPage() {
     `;
 }
 
+// ============ РЕГИСТРАЦИЯ ============
 function renderRegisterPage() {
     return `
         <div class="min-h-screen flex items-center justify-center p-4">
@@ -140,7 +148,7 @@ function renderRegisterPage() {
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Имя пользователя</label>
                             <div class="relative">
-                                <input type="text" id="registerUsername" class="w-full px-4 py-3 pl-10 bg-white border border-sand-300 rounded-lg outline-none" placeholder="username" autocomplete="username" required />
+                                <input type="text" id="registerUsername" class="w-full px-4 py-3 pl-10 bg-white border border-sand-300 rounded-lg outline-none" placeholder="username" required />
                                 <i class="fas fa-user-tag absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
@@ -163,14 +171,14 @@ function renderRegisterPage() {
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Пароль</label>
                             <div class="relative">
-                                <input type="password" id="registerPassword" class="w-full px-4 py-3 pl-10 bg-white border border-sand-300 rounded-lg outline-none" placeholder="мин. 6 символов" autocomplete="new-password" required />
+                                <input type="password" id="registerPassword" class="w-full px-4 py-3 pl-10 bg-white border border-sand-300 rounded-lg outline-none" placeholder="мин. 6 символов" required />
                                 <i class="fas fa-lock absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
                         <div class="space-y-2">
                             <label class="block text-sm font-medium text-ink">Подтверждение пароля</label>
                             <div class="relative">
-                                <input type="password" id="registerConfirmPassword" class="w-full px-4 py-3 pl-10 bg-white border border-sand-300 rounded-lg outline-none" placeholder="повторите пароль" autocomplete="new-password" required />
+                                <input type="password" id="registerConfirmPassword" class="w-full px-4 py-3 pl-10 bg-white border border-sand-300 rounded-lg outline-none" placeholder="повторите пароль" required />
                                 <i class="fas fa-redo absolute left-3 top-3.5 text-mute"></i>
                             </div>
                         </div>
@@ -185,7 +193,7 @@ function renderRegisterPage() {
     `;
 }
 
-// ============ ПРОФИЛЬ СТУДЕНТА ============
+// ============ ПРОФИЛЬ ============
 function renderProfilePage() {
     const meta = state.userMeta || {};
     return `
@@ -221,11 +229,11 @@ function renderProfilePage() {
                             <div id="changePassSuccess" class="hidden bg-mint-50 border border-mint-200 text-mint-600 p-3 rounded-lg text-sm"></div>
                             <div class="space-y-1">
                                 <label class="block text-sm font-medium text-ink">Текущий пароль</label>
-                                <input type="password" id="currentPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" autocomplete="current-password" required />
+                                <input type="password" id="currentPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" required />
                             </div>
                             <div class="space-y-1">
                                 <label class="block text-sm font-medium text-ink">Новый пароль</label>
-                                <input type="password" id="newPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" autocomplete="new-password" required />
+                                <input type="password" id="newPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" required />
                             </div>
                             <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500 transition font-medium">Обновить пароль</button>
                         </form>
@@ -236,17 +244,40 @@ function renderProfilePage() {
     `;
 }
 
-// ============ ТЕОРИЯ (СТУДЕНТ) ============
-function renderTheoryPage() {
+// ============ УЧЕБНЫЙ МАТЕРИАЛ (СТУДЕНТ) — Лекции + Активности на одной странице ============
+function renderMaterialsPage() {
     return `
         <div class="w-full px-4 xl:px-6 2xl:px-8 py-8 fade-in flex justify-center">
-            <div class="w-full max-w-4xl">
+            <div class="w-full max-w-5xl">
                 <div class="mb-8">
-                    <h1 class="text-3xl font-bold mb-2 text-ink">Теория</h1>
-                    <p class="text-mute">Лекции для ${state.userMeta ? state.userMeta.group : ''} группы</p>
+                    <h1 class="text-3xl font-bold mb-2 text-ink">Учебный материал</h1>
+                    <p class="text-mute">Группа ${state.userMeta ? escapeHtml(state.userMeta.group) : ''}</p>
                 </div>
-                <div id="lecturesList" class="space-y-4">
-                    <p class="text-mute">Загрузка...</p>
+
+                <!-- СЕКЦИЯ: ЛЕКЦИИ -->
+                <div class="mb-10">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-10 h-10 rounded-lg bg-mint-100 flex items-center justify-center">
+                            <i class="fas fa-book text-mint-600"></i>
+                        </div>
+                        <h2 class="text-2xl font-bold text-ink">Теория</h2>
+                    </div>
+                    <div id="lecturesList" class="space-y-4">
+                        <p class="text-mute">Загрузка...</p>
+                    </div>
+                </div>
+
+                <!-- СЕКЦИЯ: АКТИВНОСТИ -->
+                <div>
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-10 h-10 rounded-lg bg-peach-100 flex items-center justify-center">
+                            <i class="fas fa-tasks text-peach-600"></i>
+                        </div>
+                        <h2 class="text-2xl font-bold text-ink">Активности</h2>
+                    </div>
+                    <div id="activitiesList" class="grid md:grid-cols-2 gap-4">
+                        <p class="text-mute">Загрузка...</p>
+                    </div>
                 </div>
             </div>
         </div>
@@ -258,34 +289,16 @@ async function loadLectures() {
     const { ok, data } = await api(`/api/lectures?course=${state.userMeta.course}&semester=${state.userMeta.semester}`);
     const container = document.getElementById('lecturesList');
     if (!container) return;
-    
     if (!ok || !data.length) {
         container.innerHTML = '<p class="text-mute">Лекций пока нет.</p>';
         return;
     }
     container.innerHTML = data.map(l => `
         <div class="cyber-card p-6">
-            <h2 class="text-xl font-bold text-ink mb-2">${escapeHtml(l.title)}</h2>
+            <h3 class="text-lg font-bold text-ink mb-2">${escapeHtml(l.title)}</h3>
             <div class="text-sm text-mute whitespace-pre-wrap">${escapeHtml(l.content)}</div>
         </div>
     `).join('');
-}
-
-// ============ АКТИВНОСТИ (СТУДЕНТ) ============
-function renderActivitiesPage() {
-    return `
-        <div class="w-full px-4 xl:px-6 2xl:px-8 py-8 fade-in flex justify-center">
-            <div class="w-full max-w-4xl">
-                <div class="mb-8">
-                    <h1 class="text-3xl font-bold mb-2 text-ink">Активности</h1>
-                    <p class="text-mute">Задания для ${state.userMeta ? state.userMeta.group : ''} группы</p>
-                </div>
-                <div id="activitiesList" class="grid md:grid-cols-2 gap-4">
-                    <p class="text-mute">Загрузка...</p>
-                </div>
-            </div>
-        </div>
-    `;
 }
 
 async function loadActivities() {
@@ -293,26 +306,24 @@ async function loadActivities() {
     const { ok, data } = await api(`/api/activities?course=${state.userMeta.course}&semester=${state.userMeta.semester}`);
     const container = document.getElementById('activitiesList');
     if (!container) return;
-
     if (!ok || !data.length) {
         container.innerHTML = '<p class="text-mute col-span-2">Активностей пока нет.</p>';
         return;
     }
-    const typeIcons = {
-        'quiz': 'fa-question-circle',
-        'cipher': 'fa-key',
-        'game': 'fa-gamepad',
-        'custom': 'fa-tasks'
-    };
+    const typeIcons = { quiz: 'fa-question-circle', cipher: 'fa-key', game: 'fa-gamepad', custom: 'fa-tasks' };
+    const typeLabels = { quiz: 'Квиз', cipher: 'Шифр', game: 'Своя игра', custom: 'Авторская' };
     container.innerHTML = data.map(a => `
         <div class="cyber-card p-6 flex flex-col">
             <div class="flex items-center gap-3 mb-3">
                 <div class="w-10 h-10 rounded-lg bg-peach-100 flex items-center justify-center text-peach-600">
                     <i class="fas ${typeIcons[a.type] || 'fa-tasks'}"></i>
                 </div>
-                <h3 class="font-bold text-ink">${escapeHtml(a.title)}</h3>
+                <div>
+                    <h3 class="font-bold text-ink">${escapeHtml(a.title)}</h3>
+                    <span class="text-[10px] uppercase tracking-wider text-mute font-semibold">${typeLabels[a.type] || a.type}</span>
+                </div>
             </div>
-            <p class="text-sm text-mute flex-1 mb-4 whitespace-pre-wrap">${escapeHtml(a.description || '')}</p>
+            <p class="text-sm text-mute flex-1 whitespace-pre-wrap">${escapeHtml(a.description || '')}</p>
         </div>
     `).join('');
 }
@@ -322,8 +333,7 @@ function renderTeacherDashboard() {
     const tabs = `
         <div class="flex gap-4 mb-6 border-b border-sand-200 pb-2">
             <button onclick="switchTeacherTab('students')" class="font-bold pb-2 ${state.teacherTab === 'students' ? 'text-peach-600 border-b-2 border-peach-600' : 'text-mute'}">Студенты</button>
-            <button onclick="switchTeacherTab('theory')" class="font-bold pb-2 ${state.teacherTab === 'theory' ? 'text-peach-600 border-b-2 border-peach-600' : 'text-mute'}">Лекции</button>
-            <button onclick="switchTeacherTab('activities')" class="font-bold pb-2 ${state.teacherTab === 'activities' ? 'text-peach-600 border-b-2 border-peach-600' : 'text-mute'}">Активности</button>
+            <button onclick="switchTeacherTab('materials')" class="font-bold pb-2 ${state.teacherTab === 'materials' ? 'text-peach-600 border-b-2 border-peach-600' : 'text-mute'}">Учебный материал</button>
         </div>
     `;
 
@@ -335,8 +345,8 @@ function renderTeacherDashboard() {
                 <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <h2 class="text-lg font-bold text-ink">Список студентов</h2>
                     <div class="flex gap-2">
-                        <button onclick="loadStudents()" class="btn-ghost text-sm py-2 px-3">Обновить</button>
-                        <button onclick="cleanupAll()" class="text-sm py-2 px-3 rounded-lg bg-blush-500 text-white hover:bg-blush-600 transition">Удалить всех</button>
+                        <button onclick="loadStudents()" class="btn-ghost text-sm py-2 px-3"><i class="fas fa-sync-alt mr-1"></i>Обновить</button>
+                        <button onclick="cleanupAll()" class="text-sm py-2 px-3 rounded-lg bg-blush-500 text-white hover:bg-blush-600">Удалить всех</button>
                     </div>
                 </div>
                 <div id="studentsList" class="space-y-4">Загрузка...</div>
@@ -354,57 +364,61 @@ function renderTeacherDashboard() {
                         <label class="block text-sm font-medium text-ink">Новый пароль</label>
                         <input type="password" id="teacherNewPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" required />
                     </div>
-                    <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500 transition font-medium">Обновить пароль</button>
+                    <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500 font-medium">Обновить пароль</button>
                 </form>
             </div>
         `;
-    } else if (state.teacherTab === 'theory') {
+    } else if (state.teacherTab === 'materials') {
         content = `
-            <div class="grid md:grid-cols-3 gap-6">
-                <div class="cyber-card p-6 md:col-span-1 h-fit">
-                    <h3 class="font-bold mb-4">Добавить лекцию</h3>
-                    <form id="addLectureForm" class="space-y-3">
-                        <select id="lecCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                            <option value="3">3 курс</option><option value="4">4 курс</option>
-                        </select>
-                        <select id="lecSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                            <option value="1">1 семестр</option><option value="2">2 семестр</option>
-                        </select>
-                        <input type="text" id="lecTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Заголовок" required />
-                        <textarea id="lecContent" class="w-full px-3 py-2 border rounded-lg outline-none" rows="6" placeholder="Текст лекции..." required></textarea>
-                        <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500">Создать</button>
-                    </form>
+            <div class="grid md:grid-cols-2 gap-6">
+                <!-- КОЛОНКА ЛЕКЦИЙ -->
+                <div>
+                    <div class="cyber-card p-6 mb-6">
+                        <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-book text-mint-600"></i>Добавить лекцию</h3>
+                        <form id="addLectureForm" class="space-y-3">
+                            <div class="grid grid-cols-2 gap-2">
+                                <select id="lecCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                                    <option value="3">3 курс</option><option value="4">4 курс</option>
+                                </select>
+                                <select id="lecSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                                    <option value="1">1 семестр</option><option value="2">2 семестр</option>
+                                </select>
+                            </div>
+                            <input type="text" id="lecTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Заголовок" required />
+                            <textarea id="lecContent" class="w-full px-3 py-2 border rounded-lg outline-none" rows="6" placeholder="Текст лекции..." required></textarea>
+                            <button type="submit" class="w-full py-2 bg-mint-500 text-white rounded-lg hover:bg-mint-600">Создать лекцию</button>
+                        </form>
+                    </div>
+                    <h3 class="font-bold text-ink mb-3">Все лекции</h3>
+                    <div id="teacherLecturesList" class="space-y-3">Загрузка...</div>
                 </div>
-                <div class="md:col-span-2">
-                    <div id="teacherLecturesList" class="space-y-4">Загрузка...</div>
-                </div>
-            </div>
-        `;
-    } else if (state.teacherTab === 'activities') {
-        content = `
-            <div class="grid md:grid-cols-3 gap-6">
-                <div class="cyber-card p-6 md:col-span-1 h-fit">
-                    <h3 class="font-bold mb-4">Добавить задание</h3>
-                    <form id="addActivityForm" class="space-y-3">
-                        <select id="actCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                            <option value="3">3 курс</option><option value="4">4 курс</option>
-                        </select>
-                        <select id="actSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                            <option value="1">1 семестр</option><option value="2">2 семестр</option>
-                        </select>
-                        <select id="actType" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                            <option value="quiz">Квиз</option>
-                            <option value="cipher">Задача на шифр</option>
-                            <option value="game">Своя игра</option>
-                            <option value="custom">Авторская задача</option>
-                        </select>
-                        <input type="text" id="actTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название" required />
-                        <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="5" placeholder="Описание / условие..." required></textarea>
-                        <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500">Создать</button>
-                    </form>
-                </div>
-                <div class="md:col-span-2">
-                    <div id="teacherActivitiesList" class="space-y-4">Загрузка...</div>
+
+                <!-- КОЛОНКА АКТИВНОСТЕЙ -->
+                <div>
+                    <div class="cyber-card p-6 mb-6">
+                        <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-tasks text-peach-600"></i>Добавить активность</h3>
+                        <form id="addActivityForm" class="space-y-3">
+                            <div class="grid grid-cols-2 gap-2">
+                                <select id="actCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                                    <option value="3">3 курс</option><option value="4">4 курс</option>
+                                </select>
+                                <select id="actSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                                    <option value="1">1 семестр</option><option value="2">2 семестр</option>
+                                </select>
+                            </div>
+                            <select id="actType" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                                <option value="quiz">Квиз</option>
+                                <option value="cipher">Задача на шифр</option>
+                                <option value="game">Своя игра</option>
+                                <option value="custom">Авторская задача</option>
+                            </select>
+                            <input type="text" id="actTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название" required />
+                            <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="4" placeholder="Описание / условие..." required></textarea>
+                            <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500">Создать активность</button>
+                        </form>
+                    </div>
+                    <h3 class="font-bold text-ink mb-3">Все активности</h3>
+                    <div id="teacherActivitiesList" class="space-y-3">Загрузка...</div>
                 </div>
             </div>
         `;
@@ -413,17 +427,14 @@ function renderTeacherDashboard() {
     return `
         <div class="w-full px-4 xl:px-6 2xl:px-8 py-8 fade-in flex justify-center">
             <div class="w-full max-w-6xl">
-                <h1 class="text-3xl font-bold mb-6">Панель преподавателя</h1>
+                <h1 class="text-3xl font-bold mb-6 text-ink">Панель преподавателя</h1>
                 ${tabs}
                 ${content}
             </div>
         </div>`;
 }
 
-function switchTeacherTab(tab) {
-    state.teacherTab = tab;
-    renderApp();
-}
+function switchTeacherTab(tab) { state.teacherTab = tab; renderApp(); }
 
 async function loadStats() {
     const { ok, data } = await api('/api/teacher/stats');
@@ -432,11 +443,10 @@ async function loadStats() {
     if (!container) return;
     const groups = data.groups || [];
     const total = data.total || 0;
-    const cards = [
+    container.innerHTML = [
         `<div class="cyber-card p-4"><div class="text-mute text-xs uppercase tracking-wider">Всего</div><div class="text-2xl font-bold text-ink">${total}</div></div>`,
         ...groups.map(g => `<div class="cyber-card p-4"><div class="text-mute text-xs uppercase tracking-wider">${escapeHtml(g.group_label)}</div><div class="text-2xl font-bold text-ink">${g.count}</div></div>`)
-    ];
-    container.innerHTML = cards.join('');
+    ].join('');
 }
 
 async function loadStudents() {
@@ -446,15 +456,13 @@ async function loadStudents() {
     if (!container) return;
     const students = data.students || [];
     if (!students.length) { container.innerHTML = `<p class="text-mute">Студентов нет</p>`; return; }
-    
     const groups = {};
     for (const s of students) (groups[s.group_label] = groups[s.group_label] || []).push(s);
-    
     container.innerHTML = Object.entries(groups).map(([group, list]) => `
         <div class="border border-sand-200 rounded-lg p-4 bg-sand-50">
             <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
                 <h3 class="font-bold text-ink">Группа ${escapeHtml(group)} <span class="text-mute font-normal">(${list.length})</span></h3>
-                <button onclick="cleanupGroup('${group}')" class="text-sm text-blush-500 font-medium">Удалить группу</button>
+                <button onclick="cleanupGroup('${group}')" class="text-sm text-blush-500 font-medium"><i class="fas fa-trash mr-1"></i>Удалить группу</button>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
@@ -498,14 +506,14 @@ async function loadTeacherLectures() {
     const { ok, data } = await api('/api/lectures');
     const container = document.getElementById('teacherLecturesList');
     if (!container) return;
-    if (!ok || !data.length) { container.innerHTML = '<p class="text-mute">Пусто.</p>'; return; }
+    if (!ok || !data.length) { container.innerHTML = '<p class="text-mute text-sm">Пусто.</p>'; return; }
     container.innerHTML = data.map(l => `
-        <div class="cyber-card p-4 flex justify-between items-start">
-            <div>
-                <h4 class="font-bold text-ink">${escapeHtml(l.title)}</h4>
-                <p class="text-xs text-mute mt-1">Курс: ${l.course}, Сем: ${l.semester}</p>
+        <div class="cyber-card p-3 flex justify-between items-start">
+            <div class="min-w-0">
+                <h4 class="font-bold text-sm text-ink truncate">${escapeHtml(l.title)}</h4>
+                <p class="text-xs text-mute mt-1">${l.course}-${l.semester}</p>
             </div>
-            <button onclick="deleteLecture(${l.id})" class="text-blush-500"><i class="fas fa-trash"></i></button>
+            <button onclick="deleteLecture(${l.id})" class="text-blush-500 ml-2"><i class="fas fa-trash text-sm"></i></button>
         </div>
     `).join('');
 }
@@ -520,14 +528,14 @@ async function loadTeacherActivities() {
     const { ok, data } = await api('/api/activities');
     const container = document.getElementById('teacherActivitiesList');
     if (!container) return;
-    if (!ok || !data.length) { container.innerHTML = '<p class="text-mute">Пусто.</p>'; return; }
+    if (!ok || !data.length) { container.innerHTML = '<p class="text-mute text-sm">Пусто.</p>'; return; }
     container.innerHTML = data.map(a => `
-        <div class="cyber-card p-4 flex justify-between items-start">
-            <div>
-                <h4 class="font-bold text-ink">${escapeHtml(a.title)}</h4>
-                <p class="text-xs text-mute mt-1">Курс: ${a.course}, Сем: ${a.semester} | Тип: ${a.type}</p>
+        <div class="cyber-card p-3 flex justify-between items-start">
+            <div class="min-w-0">
+                <h4 class="font-bold text-sm text-ink truncate">${escapeHtml(a.title)}</h4>
+                <p class="text-xs text-mute mt-1">${a.course}-${a.semester} · ${a.type}</p>
             </div>
-            <button onclick="deleteActivity(${a.id})" class="text-blush-500"><i class="fas fa-trash"></i></button>
+            <button onclick="deleteActivity(${a.id})" class="text-blush-500 ml-2"><i class="fas fa-trash text-sm"></i></button>
         </div>
     `).join('');
 }
@@ -549,7 +557,7 @@ async function handleLogin(e) {
         state.currentUser = data.username; state.userId = data.userId;
         if (state.role === 'student') {
             state.userMeta = { course: data.course, semester: data.semester, group: data.group };
-            navigate('profile');
+            navigate('materials'); // Студента кидаем сразу на материалы
         } else navigate('teacher');
     } else {
         const err = document.getElementById('loginError');
@@ -574,10 +582,8 @@ async function handleRegister(e) {
     const course = document.getElementById('registerCourse').value;
     const semester = document.getElementById('registerSemester').value;
     const err = document.getElementById('registerError');
-    
     if (password !== confirmPwd) { err.textContent = 'Пароли не совпадают'; err.classList.remove('hidden'); return; }
     if (!course || !semester) { err.textContent = 'Выберите курс и семестр'; err.classList.remove('hidden'); return; }
-
     const { ok, data } = await api('/api/register', { method: 'POST', body: JSON.stringify({ username, password, course: Number(course), semester: Number(semester) }) });
     if (ok) { alert('Готово! Войдите.'); navigate('login'); }
     else { err.textContent = data.message || 'Ошибка'; err.classList.remove('hidden'); }
@@ -631,16 +637,16 @@ async function handleAddActivity(e) {
 }
 
 function switchLoginRole(role) { state.loginRole = role; renderApp(); }
-function logout() { 
-    fetch('/api/logout', { method: 'POST' }); 
-    state = { currentPage: 'login', loginRole: 'student', isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null, teacherTab: 'students' }; 
-    navigate('login'); 
+function logout() {
+    fetch('/api/logout', { method: 'POST' });
+    state = { currentPage: 'login', teacherTab: 'students', loginRole: 'student', isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null };
+    navigate('login');
 }
 
 // ============ НАВИГАЦИЯ ============
 function navigate(page) {
     if (state.isAuthenticated) {
-        if (state.role === 'student' && !['profile', 'theory', 'activities'].includes(page)) page = 'profile';
+        if (state.role === 'student' && !['profile', 'materials'].includes(page)) page = 'materials';
         if (state.role === 'teacher' && page !== 'teacher') page = 'teacher';
     } else {
         if (!['login', 'register'].includes(page)) page = 'login';
@@ -657,9 +663,9 @@ function renderApp() {
         case 'login': content = renderLoginPage(); break;
         case 'register': content = renderRegisterPage(); break;
         case 'profile': content = renderProfilePage(); break;
-        case 'theory': content = renderTheoryPage(); break;
-        case 'activities': content = renderActivitiesPage(); break;
+        case 'materials': content = renderMaterialsPage(); break;
         case 'teacher': content = renderTeacherDashboard(); break;
+        default: content = renderLoginPage();
     }
     app.innerHTML = renderHeader() + content;
 
@@ -677,11 +683,12 @@ function renderApp() {
     // Загрузка данных
     if (state.currentPage === 'teacher' && state.isAuthenticated) {
         if (state.teacherTab === 'students') { loadStats(); loadStudents(); }
-        if (state.teacherTab === 'theory') { loadTeacherLectures(); }
-        if (state.teacherTab === 'activities') { loadTeacherActivities(); }
+        if (state.teacherTab === 'materials') { loadTeacherLectures(); loadTeacherActivities(); }
     }
-    if (state.currentPage === 'theory') loadLectures();
-    if (state.currentPage === 'activities') loadActivities();
+    if (state.currentPage === 'materials') {
+        loadLectures();
+        loadActivities();
+    }
 }
 
 async function checkAuth() {
@@ -706,6 +713,6 @@ async function checkAuth() {
 window.onload = async function () {
     const isAuth = await checkAuth();
     window.onpopstate = (e) => { if (e.state) { state.currentPage = e.state.page; renderApp(); } };
-    if (isAuth) navigate(state.role === 'teacher' ? 'teacher' : 'profile');
+    if (isAuth) navigate(state.role === 'teacher' ? 'teacher' : 'materials');
     else navigate('login');
 };
