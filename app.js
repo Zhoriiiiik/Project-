@@ -9,7 +9,8 @@ let state = {
     userId: null,
     userMeta: null,
     experience: 0,
-    activityId: null
+    activityId: null,
+    activityFilter: 'all' // Фильтр активностей
 };
 
 // ============ ВСПОМОГАТЕЛЬНЫЕ ============
@@ -28,12 +29,25 @@ async function api(path, opts = {}) {
     return { ok: res.ok, data: data || {}, status: res.status };
 }
 
-// ============ КОНФИГ ТИПОВ АКТИВНОСТЕЙ ============
+// Иконки типов файлов
+function getFileIcon(fileName) {
+    if (!fileName) return null;
+    const ext = fileName.split('.').pop().toLowerCase();
+    if (['pdf'].includes(ext)) return { icon: 'fa-file-pdf', color: 'text-red-500', bg: 'bg-red-50' };
+    if (['doc', 'docx'].includes(ext)) return { icon: 'fa-file-word', color: 'text-blue-500', bg: 'bg-blue-50' };
+    if (['xls', 'xlsx'].includes(ext)) return { icon: 'fa-file-excel', color: 'text-green-500', bg: 'bg-green-50' };
+    if (['zip', 'rar', '7z', 'tar'].includes(ext)) return { icon: 'fa-file-archive', color: 'text-yellow-600', bg: 'bg-yellow-50' };
+    if (['py'].includes(ext)) return { icon: 'fa-file-code', color: 'text-yellow-500', bg: 'bg-yellow-50' };
+    if (['js', 'ts'].includes(ext)) return { icon: 'fa-file-code', color: 'text-yellow-400', bg: 'bg-yellow-50' };
+    if (['html', 'css', 'json'].includes(ext)) return { icon: 'fa-file-code', color: 'text-orange-500', bg: 'bg-orange-50' };
+    return { icon: 'fa-file', color: 'text-gray-500', bg: 'bg-gray-50' };
+}
+
 const TYPE_CONFIG = {
-    custom: { label: 'Задача', icon: 'fa-pen-fancy', gradient: 'from-mint-200 to-mint-100', textColor: 'text-mint-700', bg: 'bg-mint-50', border: 'border-mint-200', iconBg: 'bg-mint-200 text-mint-700' },
-    cipher: { label: 'Шифры', icon: 'fa-key', gradient: 'from-blush-200 to-blush-100', textColor: 'text-blush-700', bg: 'bg-blush-50', border: 'border-blush-200', iconBg: 'bg-blush-200 text-blush-700' },
-    quiz:   { label: 'Квиз', icon: 'fa-question', gradient: 'from-peach-200 to-peach-100', textColor: 'text-peach-700', bg: 'bg-peach-50', border: 'border-peach-200', iconBg: 'bg-peach-200 text-peach-700' },
-    game:   { label: 'Своя игра', icon: 'fa-dice', gradient: 'from-sand-200 to-sand-100', textColor: 'text-ink', bg: 'bg-sand-50', border: 'border-sand-300', iconBg: 'bg-sand-300 text-ink' }
+    custom: { label: 'Задача', icon: 'fa-pen-fancy', bg: 'bg-mint-50', border: 'border-mint-200', text: 'text-mint-700', iconBg: 'bg-mint-100' },
+    cipher: { label: 'Шифры', icon: 'fa-key', bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100' },
+    quiz:   { label: 'Квиз', icon: 'fa-question', bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100' },
+    game:   { label: 'Своя игра', icon: 'fa-dice', bg: 'bg-sand-50', border: 'border-sand-300', text: 'text-ink', iconBg: 'bg-sand-200' }
 };
 
 // ============ ШАПКА ============
@@ -44,10 +58,10 @@ function renderHeader() {
 
     return `
         <header class="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-sand-200">
-            <div class="w-full px-4 xl:px-6 2xl:px-8 py-3">
+            <div class="w-full px-4 lg:px-6 2xl:px-8 py-3">
                 <div class="flex items-center justify-between gap-4">
                     <button onclick="navigate('${homePage}')" class="flex items-center gap-2 group">
-                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-peach-400 to-peach-500 flex items-center justify-center shadow-lg shadow-peach-200 group-hover:scale-105 transition-transform">
+                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-peach-400 to-peach-600 flex items-center justify-center shadow-lg shadow-peach-200 group-hover:scale-105 transition-transform">
                             <i class="fas fa-shield-alt text-white"></i>
                         </div>
                         <div class="text-left hidden sm:block">
@@ -62,7 +76,7 @@ function renderHeader() {
                             <i class="fas fa-trophy text-yellow-500"></i><span class="hidden sm:inline">Рейтинг</span>
                         </button>
                         <button onclick="navigate('profile')" class="flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-sand-100 transition">
-                            <div class="w-9 h-9 rounded-full bg-gradient-to-br from-peach-300 to-peach-500 flex items-center justify-center shadow-md">
+                            <div class="w-9 h-9 rounded-full bg-gradient-to-br from-peach-400 to-peach-600 flex items-center justify-center shadow-md">
                                 <i class="fas fa-user text-white text-sm"></i>
                             </div>
                             <span class="hidden md:inline text-sm text-ink font-semibold">${escapeHtml(state.currentUser || '')}</span>
@@ -93,7 +107,7 @@ function renderLoginPage() {
             <div class="relative w-full max-w-md z-10 fade-in">
                 <div class="cyber-card p-8">
                     <div class="text-center mb-6">
-                        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-peach-300 to-peach-500 rounded-2xl mb-4 mx-auto shadow-lg shadow-peach-200">
+                        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-peach-400 to-peach-600 rounded-2xl mb-4 mx-auto shadow-lg shadow-peach-200">
                             <i class="fas fa-shield-alt text-white text-2xl"></i>
                         </div>
                         <h1 class="text-2xl font-bold mb-1 text-ink">Вход</h1>
@@ -134,7 +148,7 @@ function renderRegisterPage() {
             <div class="relative w-full max-w-md z-10 fade-in">
                 <div class="cyber-card p-8">
                     <div class="text-center mb-6">
-                        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-mint-300 to-mint-500 rounded-2xl mb-4 mx-auto shadow-lg shadow-mint-200">
+                        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-mint-400 to-mint-600 rounded-2xl mb-4 mx-auto shadow-lg shadow-mint-200">
                             <i class="fas fa-user-plus text-white text-2xl"></i>
                         </div>
                         <h1 class="text-2xl font-bold mb-1 text-ink">Регистрация</h1>
@@ -190,7 +204,7 @@ function renderProfilePage() {
                         <div class="absolute top-0 right-0 w-32 h-32 bg-peach-100 rounded-full blur-2xl opacity-60 -mr-16 -mt-16"></div>
                         <div class="relative">
                             <div class="flex items-center gap-4 mb-6">
-                                <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-peach-300 to-peach-500 flex items-center justify-center shadow-lg shadow-peach-200">
+                                <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-peach-400 to-peach-600 flex items-center justify-center shadow-lg shadow-peach-200">
                                     <i class="fas fa-user text-white text-2xl"></i>
                                 </div>
                                 <div>
@@ -204,9 +218,8 @@ function renderProfilePage() {
                                     <span class="text-2xl font-extrabold text-peach-600">${state.experience} XP</span>
                                 </div>
                                 <div class="h-2 bg-white rounded-full overflow-hidden">
-                                    <div class="h-full bg-gradient-to-r from-peach-400 to-peach-500 rounded-full transition-all" style="width: ${Math.min(100, (state.experience / 500) * 100)}%"></div>
+                                    <div class="h-full bg-gradient-to-r from-peach-400 to-peach-600 rounded-full transition-all" style="width: ${Math.min(100, (state.experience / 500) * 100)}%"></div>
                                 </div>
-                                <p class="text-xs text-mute mt-2">Курс: ${meta.course} · Семестр: ${meta.semester}</p>
                             </div>
                         </div>
                     </div>
@@ -217,7 +230,7 @@ function renderProfilePage() {
                             <div id="changePassSuccess" class="hidden bg-mint-50 border border-mint-200 text-mint-600 p-3 rounded-lg text-sm"></div>
                             <input type="password" id="currentPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Текущий пароль" required />
                             <input type="password" id="newPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Новый пароль" required />
-                            <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500 font-medium">Обновить</button>
+                            <button type="submit" class="w-full py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600 font-medium">Обновить</button>
                         </form>
                     </div>
                 </div>
@@ -225,13 +238,13 @@ function renderProfilePage() {
         </div>`;
 }
 
-// ============ МАТЕРИАЛЫ (с плиткой) ============
+// ============ МАТЕРИАЛЫ ============
 function renderMaterialsPage() {
     return `
-        <div class="w-full px-4 xl:px-6 2xl:px-8 py-8 fade-in">
-            <div class="w-full max-w-6xl mx-auto">
+        <div class="w-full px-2 sm:px-4 lg:px-6 2xl:px-8 py-8 fade-in">
+            <div class="w-full max-w-7xl mx-auto">
                 <!-- Hero -->
-                <div class="mb-8 p-6 rounded-2xl bg-gradient-to-r from-peach-400 via-peach-500 to-blush-400 text-white shadow-xl shadow-peach-200 relative overflow-hidden">
+                <div class="mb-8 p-6 rounded-2xl bg-gradient-to-r from-peach-500 via-peach-600 to-blush-500 text-white shadow-xl shadow-peach-200 relative overflow-hidden">
                     <div class="absolute top-0 right-0 w-64 h-64 bg-white rounded-full blur-3xl opacity-20 -mr-20 -mt-20"></div>
                     <div class="absolute bottom-0 left-0 w-64 h-64 bg-white rounded-full blur-3xl opacity-10 -ml-20 -mb-20"></div>
                     <div class="relative flex items-center justify-between flex-wrap gap-4">
@@ -257,19 +270,32 @@ function renderMaterialsPage() {
                     </div>
                 </div>
 
-                <!-- АКТИВНОСТИ (плитка) -->
+                <!-- АКТИВНОСТИ (с фильтрами) -->
                 <div>
-                    <div class="flex items-center gap-3 mb-4">
-                        <div class="w-9 h-9 rounded-lg bg-peach-100 flex items-center justify-center"><i class="fas fa-tasks text-peach-600"></i></div>
-                        <h2 class="text-2xl font-bold text-ink">Активности</h2>
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+                        <div class="flex items-center gap-3">
+                            <div class="w-9 h-9 rounded-lg bg-peach-100 flex items-center justify-center"><i class="fas fa-tasks text-peach-600"></i></div>
+                            <h2 class="text-2xl font-bold text-ink">Активности</h2>
+                        </div>
+                        <!-- Фильтры -->
+                        <div class="flex flex-wrap gap-2" id="activityFilters">
+                            <button onclick="setFilter('all')" class="filter-btn ${state.activityFilter === 'all' ? 'active' : ''}">Все</button>
+                            <button onclick="setFilter('custom')" class="filter-btn ${state.activityFilter === 'custom' ? 'active' : ''}">Задачи</button>
+                            ${state.userMeta && state.userMeta.group === '3-1' ? `<button onclick="setFilter('cipher')" class="filter-btn ${state.activityFilter === 'cipher' ? 'active' : ''}">Шифры</button>` : ''}
+                            <button onclick="setFilter('quiz')" class="filter-btn ${state.activityFilter === 'quiz' ? 'active' : ''}">Квизы</button>
+                            <button onclick="setFilter('game')" class="filter-btn ${state.activityFilter === 'game' ? 'active' : ''}">Своя игра</button>
+                        </div>
                     </div>
-                    <div id="activitiesGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                    <div id="activitiesGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                         <p class="text-mute">Загрузка...</p>
                     </div>
                 </div>
             </div>
         </div>`;
 }
+
+// Храним данные активностей локально для фильтрации без повторных запросов
+let _allActivities = [];
 
 async function loadMaterials() {
     if (!state.userMeta) return;
@@ -279,12 +305,12 @@ async function loadMaterials() {
         api('/api/profile')
     ]);
 
-    // Опыт
-    if (profRes.ok) state.experience = Number(profRes.data.experience) || 0;
-    const heroXp = document.querySelector('.bg-white\\/20 .text-2xl');
-    if (heroXp) heroXp.textContent = `${state.experience} XP`;
+    if (profRes.ok) {
+        state.experience = Number(profRes.data.experience) || 0;
+        const heroXp = document.querySelector('.text-2xl.font-extrabold');
+        if (heroXp) heroXp.textContent = `${state.experience} XP`;
+    }
 
-    // Лекции
     const lecContainer = document.getElementById('lecturesList');
     if (lecContainer) {
         if (!lecRes.ok || !lecRes.data.length) lecContainer.innerHTML = '<p class="text-mute">Лекций нет.</p>';
@@ -296,19 +322,48 @@ async function loadMaterials() {
         `).join('');
     }
 
-    // Активности плиткой
+    _allActivities = actRes.ok ? actRes.data : [];
+    renderActivityGrid();
+}
+
+function setFilter(type) {
+    state.activityFilter = type;
+    // Обновляем активный класс на кнопках
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.classList.remove('active');
+    });
+    const btn = Array.from(document.querySelectorAll('.filter-btn')).find(b => b.getAttribute('onclick')?.includes(`'${type}'`));
+    if (btn) btn.classList.add('active');
+    
+    renderActivityGrid();
+}
+
+function renderActivityGrid() {
     const grid = document.getElementById('activitiesGrid');
     if (!grid) return;
-    if (!actRes.ok || !actRes.data.length) { grid.innerHTML = '<p class="text-mute col-span-full">Активностей нет.</p>'; return; }
+    
+    let filtered = _allActivities;
+    if (state.activityFilter !== 'all') {
+        filtered = _allActivities.filter(a => a.type === state.activityFilter);
+    }
+    
+    if (!filtered.length) {
+        grid.innerHTML = '<p class="text-mute col-span-full">В этой категории пока пусто.</p>';
+        return;
+    }
 
-    grid.innerHTML = actRes.data.map(a => {
+    grid.innerHTML = filtered.map(a => {
         const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
+        const fileIcon = getFileIcon(a.file_name);
         return `
-            <button onclick="navigate('activity', {id: ${a.id}})" class="tile-card ${cfg.bg} ${cfg.border} border ${cfg.textColor} text-left">
-                <div class="tile-icon ${cfg.iconBg} shadow-sm">
-                    <i class="fas ${cfg.icon}"></i>
+            <button onclick="navigate('activity', {id: ${a.id}})" class="tile-card ${cfg.bg} ${cfg.border} border ${cfg.text} text-left relative overflow-hidden">
+                <div class="flex justify-between items-start z-10 relative">
+                    <div class="tile-icon ${cfg.iconBg} shadow-sm">
+                        <i class="fas ${cfg.icon}"></i>
+                    </div>
+                    ${fileIcon ? `<div class="text-xl ${fileIcon.color}"><i class="fas ${fileIcon.icon}"></i></div>` : ''}
                 </div>
-                <div>
+                <div class="z-10 relative mt-2">
                     <span class="text-[10px] uppercase tracking-wider font-bold opacity-70">${cfg.label}</span>
                     <h3 class="font-bold text-ink text-sm mt-1 line-clamp-2 leading-snug">${escapeHtml(a.title)}</h3>
                     <div class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold bg-white/60 rounded-full px-2 py-0.5">
@@ -323,10 +378,10 @@ async function loadMaterials() {
 // ============ СТРАНИЦА АКТИВНОСТИ ============
 function renderActivityPage() {
     return `
-        <div class="w-full px-4 py-8 fade-in flex justify-center">
+        <div class="w-full px-2 sm:px-4 py-8 fade-in flex justify-center">
             <div class="w-full max-w-3xl">
                 <button onclick="navigate('materials')" class="text-sm text-mute hover:text-ink mb-4 inline-flex items-center gap-2 transition">
-                    <i class="fas fa-arrow-left"></i> Назад к материалам
+                    <i class="fas fa-arrow-left"></i> Назад
                 </button>
                 <div id="activityContent">
                     <p class="text-mute">Загрузка...</p>
@@ -340,15 +395,37 @@ async function loadActivity() {
     const { ok, data } = await api(`/api/activities/${state.activityId}`);
     const container = document.getElementById('activityContent');
     if (!container) return;
-    if (!ok) { container.innerHTML = '<p class="text-blush-500">Ошибка загрузки</p>'; return; }
+    if (!ok) { container.innerHTML = '<p class="text-blush-500">Ошибка</p>'; return; }
 
     const cfg = TYPE_CONFIG[data.type] || TYPE_CONFIG.custom;
+    const fileIcon = data.file_name ? getFileIcon(data.file_name) : null;
+    
+    // Генерируем кнопку скачивания, если есть file_data
+    let downloadBtn = '';
+    if (data.file_data && data.file_name) {
+        downloadBtn = `
+            <div class="mt-6 p-4 rounded-xl border border-sand-200 bg-sand-50 flex items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-lg ${fileIcon.bg} flex items-center justify-center text-2xl ${fileIcon.color}">
+                        <i class="fas ${fileIcon.icon}"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="font-bold text-ink truncate">${escapeHtml(data.file_name)}</div>
+                        <div class="text-xs text-mute">Прикрепленный файл</div>
+                    </div>
+                </div>
+                <a href="data:application/octet-stream;base64,${data.file_data}" download="${escapeHtml(data.file_name)}" class="px-4 py-2 bg-white border border-sand-300 rounded-lg text-sm font-medium hover:bg-sand-100 transition flex items-center gap-2">
+                    <i class="fas fa-download"></i> Скачать
+                </a>
+            </div>
+        `;
+    }
+
     container.innerHTML = `
         <div class="cyber-card overflow-hidden">
-            <div class="bg-gradient-to-r ${cfg.gradient} p-8 relative">
-                <div class="absolute top-0 right-0 w-48 h-48 bg-white rounded-full blur-3xl opacity-30 -mr-16 -mt-16"></div>
+            <div class="bg-gradient-to-r ${cfg.bg} p-8 relative border-b ${cfg.border}">
                 <div class="relative">
-                    <div class="inline-flex items-center gap-2 bg-white/60 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${cfg.textColor} mb-3">
+                    <div class="inline-flex items-center gap-2 bg-white/60 rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wider ${cfg.text} mb-3">
                         <i class="fas ${cfg.icon}"></i> ${cfg.label}
                     </div>
                     <h1 class="text-3xl font-extrabold text-ink">${escapeHtml(data.title)}</h1>
@@ -359,6 +436,7 @@ async function loadActivity() {
             </div>
             <div class="p-8">
                 <p class="text-ink whitespace-pre-wrap leading-relaxed">${escapeHtml(data.description || 'Без описания')}</p>
+                ${downloadBtn}
                 <div class="mt-8 pt-6 border-t border-sand-200" id="activityAction">
                     ${data.completed
                         ? `<div class="flex items-center gap-3 text-mint-600 font-bold text-lg"><i class="fas fa-check-circle text-2xl"></i> Выполнено</div>`
@@ -415,7 +493,7 @@ async function loadLeaderboard() {
         const isMe = Number(l.id) === Number(state.userId);
         const rank = i + 1;
         return `
-            <div class="flex items-center gap-4 p-4 rounded-xl transition ${isMe ? 'bg-gradient-to-r from-peach-100 to-peach-50 border-2 border-peach-300 shadow-md' : 'bg-white border border-sand-200'}">
+            <div class="flex items-center gap-4 p-4 rounded-xl transition ${isMe ? 'bg-gradient-to-r from-peach-50 to-peach-100 border-2 border-peach-300 shadow-md' : 'bg-white border border-sand-200'}">
                 <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg ${i < 3 ? 'bg-gradient-to-br from-yellow-100 to-yellow-300 text-yellow-800' : 'bg-sand-100 text-mute'}">
                     ${i < 3 ? medals[i] : rank}
                 </div>
@@ -460,7 +538,7 @@ function renderTeacherDashboard() {
                     <div id="teacherPassSuccess" class="hidden bg-mint-50 border border-mint-200 text-mint-600 p-3 rounded-lg text-sm"></div>
                     <input type="password" id="teacherCurrentPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Текущий пароль" required />
                     <input type="password" id="teacherNewPassword" class="w-full px-4 py-2 bg-white border border-sand-300 rounded-lg outline-none" placeholder="Новый пароль" required />
-                    <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500 font-medium">Обновить</button>
+                    <button type="submit" class="w-full py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600 font-medium">Обновить</button>
                 </form>
             </div>`;
     } else {
@@ -498,11 +576,19 @@ function renderTeacherDashboard() {
                             </select>
                             <input type="text" id="actTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название" required />
                             <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="4" placeholder="Описание / условие..." required></textarea>
+                            
+                            <!-- Загрузка файла -->
+                            <div class="border-2 border-dashed border-sand-300 rounded-lg p-4 text-center hover:bg-sand-50 transition cursor-pointer relative">
+                                <input type="file" id="actFile" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleFileSelect(this)" />
+                                <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-2"></i>
+                                <div class="text-sm text-mute" id="fileNameDisplay">Прикрепить файл (PDF, DOCX, PY, JS...)</div>
+                            </div>
+
                             <div class="flex items-center gap-2">
                                 <label class="text-sm text-mute whitespace-nowrap">Опыт (XP):</label>
                                 <input type="number" id="actXp" class="w-full px-3 py-2 border rounded-lg outline-none" value="10" min="1" max="100" required />
                             </div>
-                            <button type="submit" class="w-full py-2 bg-peach-400 text-white rounded-lg hover:bg-peach-500">Создать</button>
+                            <button type="submit" class="w-full py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600">Создать</button>
                         </form>
                     </div>
                     <h3 class="font-bold text-ink mb-3">Все активности</h3>
@@ -511,7 +597,7 @@ function renderTeacherDashboard() {
             </div>`;
     }
 
-    return `<div class="w-full px-4 xl:px-6 2xl:px-8 py-8 fade-in flex justify-center"><div class="w-full max-w-6xl"><h1 class="text-3xl font-bold mb-6 text-ink">Панель преподавателя</h1>${tabs}${content}</div></div>`;
+    return `<div class="w-full px-2 sm:px-4 lg:px-6 2xl:px-8 py-8 fade-in flex justify-center"><div class="w-full max-w-7xl"><h1 class="text-3xl font-bold mb-6 text-ink">Панель преподавателя</h1>${tabs}${content}</div></div>`;
 }
 
 function switchTeacherTab(tab) { state.teacherTab = tab; renderApp(); }
@@ -578,15 +664,54 @@ async function loadTeacherActivities() {
             <h4 class="font-bold text-ink mb-2 text-sm">Группа ${g.replace('-', '.')}</h4>
             ${items.map(a => {
                 const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
+                const fIcon = a.file_name ? getFileIcon(a.file_name) : null;
                 return `<div class="flex justify-between items-start py-1.5 border-b border-sand-200 last:border-0">
-                    <div class="min-w-0"><p class="font-medium text-sm text-ink truncate">${escapeHtml(a.title)}</p>
-                    <p class="text-xs text-mute">${cfg.label} · ${a.xp || 10} XP</p></div>
+                    <div class="min-w-0 flex items-center gap-2">
+                        ${fIcon ? `<i class="fas ${fIcon.icon} ${fIcon.color}"></i>` : ''}
+                        <div>
+                            <p class="font-medium text-sm text-ink truncate">${escapeHtml(a.title)}</p>
+                            <p class="text-xs text-mute">${cfg.label} · ${a.xp || 10} XP</p>
+                        </div>
+                    </div>
                     <button onclick="deleteActivity(${a.id})" class="text-blush-500 ml-2"><i class="fas fa-trash text-xs"></i></button>
                 </div>`;
             }).join('')}
         </div>`).join('');
 }
 async function deleteActivity(id) { if (!confirm('Удалить?')) return; await api(`/api/teacher/activities/${id}`, { method: 'DELETE' }); loadTeacherActivities(); }
+
+// Обработка выбора файла
+let _selectedFileData = null;
+let _selectedFileName = null;
+let _selectedFileType = null;
+
+function handleFileSelect(input) {
+    const file = input.files[0];
+    const display = document.getElementById('fileNameDisplay');
+    if (!file) { 
+        _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
+        if (display) display.textContent = 'Прикрепить файл (PDF, DOCX, PY, JS...)';
+        return; 
+    }
+    if (file.size > 5 * 1024 * 1024) {
+        alert('Файл слишком большой (макс. 5 МБ)');
+        input.value = '';
+        return;
+    }
+    
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        // Отрезаем префикс "data:mime/type;base64,"
+        const base64 = e.target.result.split(',')[1];
+        _selectedFileData = base64;
+        _selectedFileName = file.name;
+        _selectedFileType = file.type || 'application/octet-stream';
+        
+        const icon = getFileIcon(file.name);
+        if (display) display.innerHTML = `<span class="text-peach-600 font-medium"><i class="fas ${icon.icon} mr-1"></i>${escapeHtml(file.name)}</span>`;
+    };
+    reader.readAsDataURL(file);
+}
 
 // ============ ОБРАБОТЧИКИ ============
 async function handleLogin(e) {
@@ -664,13 +789,27 @@ async function handleAddActivity(e) {
     const title = document.getElementById('actTitle').value;
     const description = document.getElementById('actDesc').value;
     const xp = Number(document.getElementById('actXp').value) || 10;
-    await api('/api/teacher/activities', { method: 'POST', body: JSON.stringify({ course, semester, type, title, description, xp }) });
-    e.target.reset(); loadTeacherActivities();
+    
+    await api('/api/teacher/activities', { 
+        method: 'POST', 
+        body: JSON.stringify({ 
+            course, semester, type, title, description, xp,
+            fileData: _selectedFileData, fileName: _selectedFileName, fileType: _selectedFileType
+        }) 
+    });
+    
+    // Сброс формы и файла
+    e.target.reset();
+    _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
+    const fileDisplay = document.getElementById('fileNameDisplay');
+    if (fileDisplay) fileDisplay.textContent = 'Прикрепить файл (PDF, DOCX, PY, JS...)';
+    
+    loadTeacherActivities();
 }
 function switchLoginRole(role) { state.loginRole = role; renderApp(); }
 function logout() {
     fetch('/api/logout', { method: 'POST' });
-    state = { currentPage: 'login', teacherTab: 'students', loginRole: 'student', isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null, experience: 0, activityId: null };
+    state = { currentPage: 'login', teacherTab: 'students', loginRole: 'student', isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null, experience: 0, activityId: null, activityFilter: 'all' };
     navigate('login');
 }
 
@@ -703,7 +842,6 @@ function renderApp() {
     }
     app.innerHTML = renderHeader() + content;
 
-    // Привязки
     if (document.getElementById('loginForm')) document.getElementById('loginForm').addEventListener('submit', handleLogin);
     if (document.getElementById('registerForm')) {
         document.getElementById('registerForm').addEventListener('submit', handleRegister);
@@ -714,7 +852,6 @@ function renderApp() {
     if (document.getElementById('addLectureForm')) document.getElementById('addLectureForm').addEventListener('submit', handleAddLecture);
     if (document.getElementById('addActivityForm')) document.getElementById('addActivityForm').addEventListener('submit', handleAddActivity);
 
-    // Загрузки
     if (state.currentPage === 'teacher' && state.isAuthenticated) {
         if (state.teacherTab === 'students') { loadStats(); loadStudents(); }
         else { loadTeacherLectures(); loadTeacherActivities(); }

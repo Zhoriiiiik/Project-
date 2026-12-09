@@ -53,7 +53,6 @@ async function initDb() {
         )
     `, args: [] });
 
-    // НОВОЕ: Выполненные задания (опыт)
     await db.execute({ sql: `
         CREATE TABLE IF NOT EXISTS completions (
             student_id INTEGER NOT NULL,
@@ -63,11 +62,15 @@ async function initDb() {
         )
     `, args: [] });
 
-    // Миграция: добавить колонку xp, если её нет
+    // Миграции
     const { rows: actCols } = await db.execute({ sql: 'PRAGMA table_info(activities)', args: [] });
     if (!actCols.some(c => String(c.name).toLowerCase() === 'xp')) {
-        console.log('⚠️ Миграция: добавляю колонку xp в activities');
         await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN xp INTEGER DEFAULT 10', args: [] });
+    }
+    if (!actCols.some(c => String(c.name).toLowerCase() === 'file_data')) {
+        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN file_data TEXT', args: [] });
+        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN file_name TEXT', args: [] });
+        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN file_type TEXT', args: [] });
     }
 
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`, args: [] });
@@ -76,7 +79,6 @@ async function initDb() {
     const { rows } = await db.execute({ sql: 'PRAGMA table_info(sessions)', args: [] });
     const hasRole = rows.some(c => String(c.name).toLowerCase() === 'role');
     if (!hasRole) {
-        console.log('⚠️ Миграция sessions: пересоздаю таблицу');
         await db.execute({ sql: 'DROP TABLE sessions', args: [] });
         await db.execute({ sql: `CREATE TABLE sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, role TEXT NOT NULL, expires INTEGER NOT NULL)`, args: [] });
     }
