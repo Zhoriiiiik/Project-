@@ -137,7 +137,7 @@ app.post('/api/register', rateLimit('register', 10, 900000), async (req, res) =>
     const semesterNum = Number(semester);
     if (![3, 4].includes(courseNum)) return res.status(400).json({ message: 'Некорректный курс' });
     if (courseNum === 3 && ![1, 2].includes(semesterNum)) return res.status(400).json({ message: 'Для 3 курса доступны семестры 1 и 2' });
-    if (courseNum === 4 && semesterNum !== 0) return res.status(400).json({ message: 'Для 4 курса доступен только семестр 0' });
+    if (courseNum === 4 && semesterNum !== 1) return res.status(400).json({ message: 'Для 4 курса доступен только семестр 1' });
 
     const groupLabel = `${courseNum}-${semesterNum}`;
 
@@ -353,7 +353,7 @@ app.post('/api/teacher/students/cleanup', requireTeacher, async (req, res) => {
 
     try {
         if (group) {
-            if (!['3-1', '3-2', '4-0'].includes(group)) return res.status(400).json({ message: 'Некорректная группа' });
+            if (!['3-1', '3-2', '4-1'].includes(group)) return res.status(400).json({ message: 'Некорректная группа' });
             await db.execute({
                 sql: `DELETE FROM sessions WHERE role = 'student' AND user_id IN (SELECT id FROM students WHERE group_label = ?)`,
                 args: [group]
