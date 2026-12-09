@@ -13,14 +13,13 @@ const port = Number(process.env.PORT || 3000);
 const saltRounds = 10;
 
 app.disable('x-powered-by');
-// Увеличиваем лимит для загрузки файлов (base64)
-app.use(express.json({ limit: '10mb' }));
+// Лимит увеличен: PDF в base64 раздувается на ~33%
+app.use(express.json({ limit: '20mb' }));
 
 const limits = new Map();
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const secureCookie = process.env.COOKIE_SECURE === 'true' ? '; Secure' : '';
 
-// Допустимые типы активностей и группа, которой доступны шифры
 const ACTIVITY_TYPES = ['custom', 'cipher', 'quiz', 'game'];
 const CIPHER_GROUP = '3-1';
 
@@ -50,13 +49,20 @@ function requireAuth(allowedRoles) {
 const requireStudent = requireAuth(['student']);
 const requireTeacher = requireAuth(['teacher']);
 
+// ===== Миграция: добавляем колонки для PDF-лекций =====
+async function ensureLectureColumns() {
+    const cols = ['file_data', 'file_name', 'file_type'];
+    for (const col of cols) {
+        try { await db.execute({ sql: `ALTER TABLE lectures ADD COLUMN ${col} TEXT`, args: [] }); }
+        catch (e) { /* колонка уже есть */ }
+    }
+}
+
 // ===== Хелперы доступа к активностям =====
 async function getStudentMeta(userId) {
     const { rows } = await db.execute({ sql: 'SELECT course, semester, group_label FROM students WHERE id = ?', args: [userId] });
     return rows[0] || null;
 }
-
-// Возвращает активность, только если она доступна студенту (по курсу/семестру и типу)
 async function getActivityForStudent(userId, activityId) {
     const meta = await getStudentMeta(userId);
     if (!meta) return null;
@@ -66,7 +72,6 @@ async function getActivityForStudent(userId, activityId) {
     });
     const act = rows[0];
     if (!act) return null;
-    // Шифры — только для 3.1
     if (act.type === 'cipher' && meta.group_label !== CIPHER_GROUP) return null;
     return act;
 }
@@ -93,13 +98,10 @@ async function ensureTeacherExists() {
     await teacherDb.execute({ sql: 'INSERT INTO teacher (username, password) VALUES (?, ?)', args: [username, hash] });
 }
 
-// Чистим сессии и rate-limit записи
 setInterval(async () => {
     try { await db.execute({ sql: 'DELETE FROM sessions WHERE expires <= ?', args: [Date.now()] }); } catch (e) {}
     const now = Date.now();
-    for (const [key, entry] of limits.entries()) {
-        if (entry.expires <= now) limits.delete(key);
-    }
+    for (const [key, entry] of limits.entries()) if (entry.expires <= now) limits.delete(key);
 }, 60000).unref();
 
 app.use('/api', (req, res, next) => {
@@ -210,7 +212,6 @@ app.get('/api/teacher/stats', requireTeacher, async (req, res) => {
 });
 
 app.delete('/api/teacher/students/:id', requireTeacher, async (req, res) => {
-    // ВАЖНО: одинарные кавычки вокруг строкового литерала 'student' (двойные — это идентификатор в SQLite)
     await db.execute({ sql: "DELETE FROM sessions WHERE user_id = ? AND role = 'student'", args: [req.params.id] });
     await db.execute({ sql: 'DELETE FROM completions WHERE student_id = ?', args: [req.params.id] });
     await db.execute({ sql: 'DELETE FROM students WHERE id = ?', args: [req.params.id] });
@@ -233,19 +234,46 @@ app.post('/api/teacher/students/cleanup', requireTeacher, async (req, res) => {
 });
 
 // ========== ЛЕКЦИИ ==========
+// Список — БЕЗ file_data (тяжело), но с флагом has_file
 app.get('/api/lectures', requireAuth(['student', 'teacher']), async (req, res) => {
     const { course, semester } = req.query;
-    let sql = 'SELECT * FROM lectures', args = [];
+    let sql = `SELECT id, course, semester, title, content, file_name, file_type,
+                      CASE WHEN file_data IS NOT NULL THEN 1 ELSE 0 END AS has_file
+               FROM lectures`, args = [];
     if (course && semester) { sql += ' WHERE course = ? AND semester = ?'; args = [Number(course), Number(semester)]; }
     sql += ' ORDER BY id DESC';
     const { rows } = await db.execute({ sql, args });
     res.json(rows);
 });
 
+// Детали лекции — с file_data, для просмотра/скачивания
+app.get('/api/lectures/:id', requireAuth(['student', 'teacher']), async (req, res) => {
+    const { rows } = await db.execute({ sql: 'SELECT * FROM lectures WHERE id = ?', args: [Number(req.params.id)] });
+    if (!rows[0]) return res.status(404).json({ message: 'Не найдено' });
+    // Студент может смотреть только лекции своего курса/семестра
+    if (req.userRole === 'student') {
+        const meta = await getStudentMeta(req.userId);
+        if (!meta || Number(rows[0].course) !== Number(meta.course) || Number(rows[0].semester) !== Number(meta.semester)) {
+            return res.status(404).json({ message: 'Не найдено' });
+        }
+    }
+    res.json(rows[0]);
+});
+
 app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
-    const { course, semester, title, content } = req.body;
-    if (!title || !content) return res.status(400).json({ message: 'Заполните все поля' });
-    await db.execute({ sql: 'INSERT INTO lectures (course, semester, title, content) VALUES (?, ?, ?, ?)', args: [Number(course), Number(semester), title, content] });
+    const { course, semester, title, content, fileData, fileName, fileType } = req.body;
+    if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
+    // Должен быть либо текст, либо файл
+    if ((!content || !String(content).trim()) && !fileData) {
+        return res.status(400).json({ message: 'Добавьте текст лекции или PDF-файл' });
+    }
+    await db.execute({
+        sql: 'INSERT INTO lectures (course, semester, title, content, file_data, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        args: [
+            Number(course), Number(semester), String(title).trim(), content || null,
+            fileData || null, fileName || null, fileType || null
+        ]
+    });
     res.json({ message: 'OK' });
 });
 
@@ -255,7 +283,6 @@ app.delete('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
 });
 
 // ========== АКТИВНОСТИ ==========
-// В списке не отдаём file_data, чтобы не грузить сеть
 app.get('/api/activities', requireAuth(['student', 'teacher']), async (req, res) => {
     const { course, semester } = req.query;
     let sql = 'SELECT id, course, semester, type, title, description, xp, file_name, file_type FROM activities', args = [];
@@ -263,18 +290,14 @@ app.get('/api/activities', requireAuth(['student', 'teacher']), async (req, res)
     sql += ' ORDER BY id DESC';
     const { rows } = await db.execute({ sql, args });
 
-    // Для студентов не из 3.1 скрываем шифры (защита от легаси-данных)
     let result = rows;
     if (req.userRole === 'student') {
         const meta = await getStudentMeta(req.userId);
-        if (!meta || meta.group_label !== CIPHER_GROUP) {
-            result = rows.filter(a => a.type !== 'cipher');
-        }
+        if (!meta || meta.group_label !== CIPHER_GROUP) result = rows.filter(a => a.type !== 'cipher');
     }
     res.json(result);
 });
 
-// Детали + file_data + completed (с проверкой доступа)
 app.get('/api/activities/:id', requireStudent, async (req, res) => {
     const act = await getActivityForStudent(req.userId, Number(req.params.id));
     if (!act) return res.status(404).json({ message: 'Не найдено' });
@@ -293,18 +316,13 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
 
 app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
     const { course, semester, type, title, description, xp, fileData, fileName, fileType } = req.body;
-
-    // Валидация
     const c = Number(course), s = Number(semester);
     if (![3, 4].includes(c) || ![1, 2].includes(s)) return res.status(400).json({ message: 'Неверный курс/семестр' });
     if (!ACTIVITY_TYPES.includes(type)) return res.status(400).json({ message: 'Неверный тип активности' });
     if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
-
-    // Шифры — только для группы 3.1 (курс 3, семестр 1)
     if (type === 'cipher' && !(c === 3 && s === 1)) {
         return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
     }
-
     await db.execute({
         sql: 'INSERT INTO activities (course, semester, type, title, description, xp, file_data, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         args: [c, s, type, title, description, Number(xp) || 10, fileData || null, fileName || null, fileType || null]
@@ -340,7 +358,9 @@ app.use((err, req, res, next) => {
 
 (async () => {
     try {
-        await dbReady; await teacherDbReady; await ensureTeacherExists();
+        await dbReady; await teacherDbReady;
+        await ensureLectureColumns();
+        await ensureTeacherExists();
         app.listen(port, '0.0.0.0', () => console.log(`🚀 http://localhost:${port}`));
     } catch (err) { console.error('❌', err); process.exit(1); }
 })();
