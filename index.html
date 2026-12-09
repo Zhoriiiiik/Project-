@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Личный кабинет</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        // === НОВАЯ ПАСТЕЛЬНАЯ ПАЛИТРА ===
+                        sand: {
+                            50: '#FAF8F5',
+                            100: '#F5EFE6',
+                            200: '#EBE0D0',
+                            300: '#DFCFB8',
+                            400: '#CDB59A',
+                            500: '#B89B7C'
+                        },
+                        peach: {
+                            50: '#FFF5F0',
+                            100: '#FFE8D9',
+                            200: '#FFD1B3',
+                            300: '#FFB380',
+                            400: '#FF9E66',
+                            500: '#FF7F50',
+                            600: '#E6663D',
+                            700: '#CC4C26'
+                        },
+                        mint: {
+                            50: '#F0FAF5',
+                            100: '#D9F2E5',
+                            200: '#B3E6CC',
+                            300: '#80D1AA',
+                            400: '#4DBD88',
+                            500: '#26A366',
+                            600: '#1A804D',
+                            700: '#105C33'
+                        },
+                        blush: {
+                            50: '#FCF5F5',
+                            100: '#F7E5E5',
+                            200: '#EFCCCC',
+                            300: '#E5B3B3',
+                            400: '#D99999',
+                            500: '#C77F7F',
+                            600: '#B36666',
+                            700: '#9C4C4C'
+                        },
+                        ink: '#3D3733',
+                        mute: '#8C827A'
+                    },
+                    fontFamily: {
+                        sans: ['Manrope', 'system-ui', '-apple-system', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-sand-100 text-ink antialiased font-sans">
+    <!-- Фоновые пятна с новыми цветами -->
+    <div class="pastel-blob pastel-blob--peach"></div>
+    <div class="pastel-blob pastel-blob--mint"></div>
+    <div class="pastel-blob pastel-blob--blush"></div>
+    
+    <div id="app"></div>
+    
+    <!-- Оставили только основной скрипт, все файлы с вопросами удалены -->
+    <script src="app.js"></script>
+</body>
+</html>
