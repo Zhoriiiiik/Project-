@@ -36,6 +36,7 @@ async function initDb() {
             semester INTEGER NOT NULL,
             title TEXT NOT NULL,
             content TEXT NOT NULL,
+            is_visible INTEGER DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `, args: [] });
@@ -49,6 +50,7 @@ async function initDb() {
             title TEXT NOT NULL,
             description TEXT,
             xp INTEGER DEFAULT 10,
+            is_visible INTEGER DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `, args: [] });
@@ -62,7 +64,9 @@ async function initDb() {
         )
     `, args: [] });
 
-    // Миграции
+    // ===== МИГРАЦИИ =====
+
+    // 1. Миграции для activities (xp и файлы)
     const { rows: actCols } = await db.execute({ sql: 'PRAGMA table_info(activities)', args: [] });
     if (!actCols.some(c => String(c.name).toLowerCase() === 'xp')) {
         await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN xp INTEGER DEFAULT 10', args: [] });
@@ -73,9 +77,26 @@ async function initDb() {
         await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN file_type TEXT', args: [] });
     }
 
+    // 2. Миграция для lectures (file_name и file_type)
+    const { rows: lecCols } = await db.execute({ sql: 'PRAGMA table_info(lectures)', args: [] });
+    if (!lecCols.some(c => String(c.name).toLowerCase() === 'file_name')) {
+        await db.execute({ sql: 'ALTER TABLE lectures ADD COLUMN file_name TEXT', args: [] });
+        await db.execute({ sql: 'ALTER TABLE lectures ADD COLUMN file_type TEXT', args: [] });
+    }
+
+    // 3. НОВАЯ МИГРАЦИЯ: Добавляем is_visible для лекций и активностей
+    if (!lecCols.some(c => String(c.name).toLowerCase() === 'is_visible')) {
+        await db.execute({ sql: 'ALTER TABLE lectures ADD COLUMN is_visible INTEGER DEFAULT 1', args: [] });
+    }
+    if (!actCols.some(c => String(c.name).toLowerCase() === 'is_visible')) {
+        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN is_visible INTEGER DEFAULT 1', args: [] });
+    }
+
+    // Индексы
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`, args: [] });
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_students_group ON students(group_label)`, args: [] });
 
+    // Проверка наличия role в sessions
     const { rows } = await db.execute({ sql: 'PRAGMA table_info(sessions)', args: [] });
     const hasRole = rows.some(c => String(c.name).toLowerCase() === 'role');
     if (!hasRole) {

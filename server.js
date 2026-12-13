@@ -27,7 +27,6 @@ const limits = new Map();
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const secureCookie = process.env.COOKIE_SECURE === 'true' ? '; Secure' : '';
 
-// Добавлен тип 'test'
 const ACTIVITY_TYPES = ['custom', 'cipher', 'quiz', 'game', 'test'];
 const CIPHER_GROUP = '3-1';
 
@@ -58,7 +57,7 @@ const requireStudent = requireAuth(['student']);
 const requireTeacher = requireAuth(['teacher']);
 
 async function ensureLectureColumns() {
-    const cols = ['file_data', 'file_name', 'file_type'];
+    const cols = ['file_data', 'file_name', 'file_type', 'is_visible'];
     for (const col of cols) {
         try { await db.execute({ sql: `ALTER TABLE lectures ADD COLUMN ${col} TEXT`, args: [] }); }
         catch (e) { /* колонка уже есть */ }
@@ -74,7 +73,7 @@ async function getActivityForStudent(userId, activityId) {
     const meta = await getStudentMeta(userId);
     if (!meta) return null;
     const { rows } = await db.execute({
-        sql: 'SELECT * FROM activities WHERE id = ? AND course = ? AND semester = ?',
+        sql: 'SELECT * FROM activities WHERE id = ? AND course = ? AND semester = ? AND is_visible = 1',
         args: [activityId, meta.course, meta.semester]
     });
     const act = rows[0];
@@ -121,6 +120,11 @@ app.use('/api', (req, res, next) => {
 const allowedFiles = ['index.html', 'styles.css', 'app.js'];
 for (const file of allowedFiles) app.get('/' + file, (req, res) => res.sendFile(path.join(__dirname, file)));
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+
+// ========== HEALTH CHECK ==========
+app.get('/api/health', (req, res) => {
+    res.status(200).json({ status: 'ok', timestamp: Date.now() });
+});
 
 // ========== АВТОРИЗАЦИЯ ==========
 app.post('/api/register', rateLimit('register', 10, 900000), async (req, res) => {
@@ -241,14 +245,17 @@ app.post('/api/teacher/students/cleanup', requireTeacher, async (req, res) => {
 });
 
 // ========== ЛЕКЦИИ ==========
-// СОРТИРОВКА ПО НАЗВАНИЮ (title COLLATE NOCASE ASC)
 app.get('/api/lectures', requireAuth(['student', 'teacher']), async (req, res) => {
     const { course, semester } = req.query;
-    let sql = `SELECT id, course, semester, title, content, file_name, file_type,
+    let sql = `SELECT id, course, semester, title, content, file_name, file_type, is_visible,
                       CASE WHEN file_name IS NOT NULL THEN 1 ELSE 0 END AS has_file
-               FROM lectures`, args = [];
-    if (course && semester) { sql += ' WHERE course = ? AND semester = ?'; args = [Number(course), Number(semester)]; }
-    sql += ' ORDER BY title COLLATE NOCASE ASC'; // Сортировка по алфавиту
+               FROM lectures`;
+    const args = [];
+    const conditions = [];
+    if (course && semester) { conditions.push('course = ? AND semester = ?'); args.push(Number(course), Number(semester)); }
+    if (req.userRole === 'student') { conditions.push('is_visible = 1'); }
+    if (conditions.length) sql += ' WHERE ' + conditions.join(' AND ');
+    sql += ' ORDER BY title COLLATE NOCASE ASC';
     const { rows } = await db.execute({ sql, args });
     res.json(rows);
 });
@@ -265,7 +272,7 @@ app.get('/api/lectures/:id', requireAuth(['student', 'teacher']), async (req, re
     if (!rows[0]) return res.status(404).json({ message: 'Не найдено' });
     if (req.userRole === 'student') {
         const meta = await getStudentMeta(req.userId);
-        if (!meta || Number(rows[0].course) !== Number(meta.course) || Number(rows[0].semester) !== Number(meta.semester)) {
+        if (!meta || Number(rows[0].course) !== Number(meta.course) || Number(rows[0].semester) !== Number(meta.semester) || !rows[0].is_visible) {
             return res.status(404).json({ message: 'Не найдено' });
         }
     }
@@ -284,12 +291,41 @@ app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
     }
 
     await db.execute({
-        sql: 'INSERT INTO lectures (course, semester, title, content, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?)',
+        sql: 'INSERT INTO lectures (course, semester, title, content, file_name, file_type, is_visible) VALUES (?, ?, ?, ?, ?, ?, 1)',
         args: [
             Number(course), Number(semester), String(title).trim(), content || '',
             fileName || null, fileName ? 'application/pdf' : null
         ]
     });
+    res.json({ message: 'OK' });
+});
+
+app.put('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
+    const id = Number(req.params.id);
+    const { course, semester, title, content, fileName } = req.body;
+    if (!id) return res.status(400).json({ message: 'Неверный ID' });
+    if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
+    if ((!content || !String(content).trim()) && !fileName) {
+        return res.status(400).json({ message: 'Добавьте текст лекции или выберите PDF-файл' });
+    }
+    if (fileName && !fs.existsSync(path.join(LECTURES_DIR, fileName))) {
+        return res.status(400).json({ message: 'Файл не найден в папке lectures' });
+    }
+    await db.execute({
+        sql: `UPDATE lectures SET course = ?, semester = ?, title = ?, content = ?, file_name = ?, file_type = ? WHERE id = ?`,
+        args: [
+            Number(course), Number(semester), String(title).trim(), content || '',
+            fileName || null, fileName ? 'application/pdf' : null, id
+        ]
+    });
+    res.json({ message: 'OK' });
+});
+
+app.patch('/api/teacher/lectures/:id/visibility', requireTeacher, async (req, res) => {
+    const id = Number(req.params.id);
+    const { is_visible } = req.body;
+    if (!id || is_visible === undefined) return res.status(400).json({ message: 'Неверные данные' });
+    await db.execute({ sql: 'UPDATE lectures SET is_visible = ? WHERE id = ?', args: [Number(is_visible) ? 1 : 0, id] });
     res.json({ message: 'OK' });
 });
 
@@ -299,17 +335,18 @@ app.delete('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
 });
 
 // ========== АКТИВНОСТИ ==========
-// СОРТИРОВКА ПО НАЗВАНИЮ, ДОБАВЛЕН СТАТУС completed
 app.get('/api/activities', requireAuth(['student', 'teacher']), async (req, res) => {
     const { course, semester } = req.query;
-    let sql = `SELECT a.id, a.course, a.semester, a.type, a.title, a.description, a.xp, a.file_name, a.file_type,
+    let sql = `SELECT a.id, a.course, a.semester, a.type, a.title, a.description, a.xp, a.file_name, a.file_type, a.is_visible,
                       CASE WHEN c.student_id IS NOT NULL THEN 1 ELSE 0 END AS completed
                FROM activities a
                LEFT JOIN completions c ON a.id = c.activity_id AND c.student_id = ?`;
-    let args = [req.userId || 0];
-
-    if (course && semester) { sql += ' WHERE a.course = ? AND a.semester = ?'; args.push(Number(course), Number(semester)); }
-    sql += ' ORDER BY a.title COLLATE NOCASE ASC'; // Сортировка по алфавиту
+    const args = [req.userId || 0];
+    const conditions = [];
+    if (course && semester) { conditions.push('a.course = ? AND a.semester = ?'); args.push(Number(course), Number(semester)); }
+    if (req.userRole === 'student') { conditions.push('a.is_visible = 1'); }
+    if (conditions.length) sql += ' WHERE ' + conditions.join(' AND ');
+    sql += ' ORDER BY a.title COLLATE NOCASE ASC';
 
     const { rows } = await db.execute({ sql, args });
 
@@ -328,12 +365,10 @@ app.get('/api/activities/:id', requireStudent, async (req, res) => {
     res.json({ ...act, completed: comp.length > 0 });
 });
 
-// XP ТОЛЬКО ОДИН РАЗ, НО ПРОХОДИТЬ МОЖНО
 app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
     const act = await getActivityForStudent(req.userId, Number(req.params.id));
     if (!act) return res.status(404).json({ message: 'Не найдено' });
     
-    // Проверяем, решал ли уже
     const { rows } = await db.execute({ sql: 'SELECT 1 FROM completions WHERE student_id = ? AND activity_id = ?', args: [req.userId, act.id] });
     if (rows.length > 0) {
         return res.json({ message: 'Уже выполнено', xp: 0, already: true });
@@ -355,9 +390,46 @@ app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
     }
     await db.execute({
-        sql: 'INSERT INTO activities (course, semester, type, title, description, xp, file_data, file_name, file_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        sql: 'INSERT INTO activities (course, semester, type, title, description, xp, file_data, file_name, file_type, is_visible) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
         args: [c, s, type, title, description || '', Number(xp) || 10, fileData || null, fileName || null, fileType || null]
     });
+    res.json({ message: 'OK' });
+});
+
+// ИСПРАВЛЕНО: сохраняем старый файл, если новый не передан
+app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
+    const id = Number(req.params.id);
+    const { course, semester, type, title, description, xp, fileData, fileName, fileType } = req.body;
+    const c = Number(course), s = Number(semester);
+    if (!id) return res.status(400).json({ message: 'Неверный ID' });
+    if (![3, 4].includes(c) || ![1, 2].includes(s)) return res.status(400).json({ message: 'Неверный курс/семестр' });
+    if (!ACTIVITY_TYPES.includes(type)) return res.status(400).json({ message: 'Неверный тип активности' });
+    if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
+    if (type === 'cipher' && !(c === 3 && s === 1)) {
+        return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
+    }
+
+    if (fileData) {
+        // Новый файл — обновляем все поля, включая файл
+        await db.execute({
+            sql: `UPDATE activities SET course = ?, semester = ?, type = ?, title = ?, description = ?, xp = ?, file_data = ?, file_name = ?, file_type = ? WHERE id = ?`,
+            args: [c, s, type, title, description || '', Number(xp) || 10, fileData, fileName || null, fileType || null, id]
+        });
+    } else {
+        // Файл не передан — сохраняем старые значения в БД
+        await db.execute({
+            sql: `UPDATE activities SET course = ?, semester = ?, type = ?, title = ?, description = ?, xp = ? WHERE id = ?`,
+            args: [c, s, type, title, description || '', Number(xp) || 10, id]
+        });
+    }
+    res.json({ message: 'OK' });
+});
+
+app.patch('/api/teacher/activities/:id/visibility', requireTeacher, async (req, res) => {
+    const id = Number(req.params.id);
+    const { is_visible } = req.body;
+    if (!id || is_visible === undefined) return res.status(400).json({ message: 'Неверные данные' });
+    await db.execute({ sql: 'UPDATE activities SET is_visible = ? WHERE id = ?', args: [Number(is_visible) ? 1 : 0, id] });
     res.json({ message: 'OK' });
 });
 
