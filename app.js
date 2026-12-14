@@ -21,6 +21,16 @@ let state = {
 let _allActivities = [];
 let _allLectures = [];
 
+// Для создания/редактирования вопросов
+let _tempQuestions = []; 
+let _editTempQuestions = [];
+let _selectedFileData = null;
+let _selectedFileName = null;
+let _selectedFileType = null;
+let _editActFileData = null;
+let _editActFileName = null;
+let _editActFileType = null;
+
 // ============ ВСПОМОГАТЕЛЬНЫЕ ============
 function escapeHtml(str) {
     if (!str) return '';
@@ -462,7 +472,7 @@ function renderActivityGrid() {
     }).join('');
 }
 
-// ============ СТРАНИЦА АКТИВНОСТИ ============
+// ============ СТРАНИЦА АКТИВНОСТИ (студент) ============
 function renderActivityPage() {
     return `
         <div class="w-full px-4 lg:px-6 xl:px-8 py-8 fade-in">
@@ -484,6 +494,7 @@ async function loadActivity() {
 
     const cfg = TYPE_CONFIG[data.type] || TYPE_CONFIG.custom;
     const fileIcon = data.file_name ? getFileIcon(data.file_name) : null;
+    const isTest = data.type === 'test' || data.type === 'quiz';
 
     let downloadBtn = '';
     if (data.file_data && data.file_name) {
@@ -493,16 +504,51 @@ async function loadActivity() {
                     <div class="w-12 h-12 rounded-lg ${fileIcon.bg} flex items-center justify-center text-2xl ${fileIcon.color} shrink-0"><i class="fas ${fileIcon.icon}"></i></div>
                     <div class="min-w-0">
                         <div class="font-bold text-ink truncate">${escapeHtml(data.file_name)}</div>
-                        <div class="text-xs text-mute">Прикрепленный файл</div>
+                        <div class="text-xs text-mute">Прикрепленный файл (base64)</div>
                     </div>
                 </div>
                 <a href="data:application/octet-stream;base64,${data.file_data}" download="${escapeHtml(data.file_name)}" class="px-4 py-2 bg-white border border-sand-300 rounded-lg text-sm font-medium hover:bg-sand-100 transition flex items-center gap-2 shrink-0"><i class="fas fa-download"></i> Скачать</a>
             </div>`;
+    } else if (data.file_name) {
+        downloadBtn = `
+            <div class="mt-6 p-4 rounded-xl border border-sand-200 bg-sand-50 flex items-center justify-between gap-4 flex-wrap">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-12 h-12 rounded-lg ${fileIcon.bg} flex items-center justify-center text-2xl ${fileIcon.color} shrink-0"><i class="fas ${fileIcon.icon}"></i></div>
+                    <div class="min-w-0">
+                        <div class="font-bold text-ink truncate">${escapeHtml(data.file_name)}</div>
+                        <div class="text-xs text-mute">Файл из папки tasks</div>
+                    </div>
+                </div>
+                <a href="/tasks/${encodeURIComponent(data.file_name)}" target="_blank" class="px-4 py-2 bg-white border border-sand-300 rounded-lg text-sm font-medium hover:bg-sand-100 transition flex items-center gap-2 shrink-0"><i class="fas fa-download"></i> Скачать</a>
+            </div>`;
     }
 
-    const actionBtn = data.completed
-        ? `<div class="flex items-center gap-3 text-lav-600 font-bold text-lg"><i class="fas fa-check-circle text-2xl"></i> Задача решена</div>`
-        : `<button onclick="completeActivity()" class="neon-button w-full py-3"><i class="fas fa-check mr-2"></i> Отметить как выполненное</button>`;
+    let actionHtml = '';
+    if (data.completed) {
+        actionHtml = `<div class="flex items-center gap-3 text-lav-600 font-bold text-lg"><i class="fas fa-check-circle text-2xl"></i> Задача решена</div>`;
+    } else if (isTest) {
+        actionHtml = `
+            <div class="space-y-4" id="testQuestions">
+                ${data.questions.map((q, i) => `
+                    <div class="bg-sand-50 p-4 rounded-xl border border-sand-200">
+                        <div class="font-bold text-ink mb-3">${i + 1}. ${escapeHtml(q.text)}</div>
+                        <div class="space-y-2">
+                            ${q.options.map((opt, optIdx) => `
+                                <label class="flex items-center gap-2 p-2 bg-white rounded-lg border border-sand-200 cursor-pointer hover:bg-lav-50 transition">
+                                    <input type="radio" name="q_${q.id}" value="${optIdx}" class="w-4 h-4 text-peach-600 focus:ring-peach-400" />
+                                    <span class="text-ink text-sm">${escapeHtml(opt)}</span>
+                                </label>
+                            `).join('')}
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+            <button onclick="submitTestAnswers()" class="neon-button w-full py-3 mt-4"><i class="fas fa-paper-plane mr-2"></i> Отправить ответы</button>
+            <div id="testResult" class="mt-4"></div>
+        `;
+    } else {
+        actionHtml = `<button onclick="completeActivity()" class="neon-button w-full py-3"><i class="fas fa-check mr-2"></i> Отметить как выполненное</button>`;
+    }
 
     container.innerHTML = `
         <div class="cyber-card overflow-hidden">
@@ -516,10 +562,54 @@ async function loadActivity() {
             <div class="p-8">
                 <p class="text-ink whitespace-pre-wrap leading-relaxed">${escapeHtml(data.description || 'Без описания')}</p>
                 ${downloadBtn}
-                <div class="mt-8 pt-6 border-t border-sand-200" id="activityAction">${actionBtn}</div>
+                <div class="mt-8 pt-6 border-t border-sand-200" id="activityAction">${actionHtml}</div>
             </div>
         </div>
     `;
+}
+
+async function submitTestAnswers() {
+    const data = await api(`/api/activities/${state.activityId}`);
+    if (!data.ok) return;
+
+    const answers = data.data.questions.map(q => {
+        const checked = document.querySelector(`input[name="q_${q.id}"]:checked`);
+        return checked ? Number(checked.value) : -1;
+    });
+
+    if (answers.includes(-1)) {
+        alert('Ответьте на все вопросы!');
+        return;
+    }
+
+    const res = await api(`/api/activities/${state.activityId}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ answers })
+    });
+
+    const resultDiv = document.getElementById('testResult');
+    const actionDiv = document.getElementById('activityAction');
+
+    if (!res.ok) {
+        if (resultDiv) {
+            resultDiv.innerHTML = `
+                <div class="bg-blush-50 text-blush-600 p-4 rounded-xl border border-blush-200 text-center">
+                    <div class="font-bold text-lg mb-1">Тест не пройден</div>
+                    <div>Правильных ответов: <strong>${res.data.score || 0}%</strong> (нужно 70%)</div>
+                    <button onclick="submitTestAnswers()" class="mt-3 px-4 py-2 bg-blush-400 text-white rounded-lg hover:bg-blush-500 transition">Попробовать снова</button>
+                </div>`;
+        }
+    } else {
+        state.experience += Number(res.data.xp) || 0;
+        if (actionDiv) {
+            actionDiv.innerHTML = `
+                <div class="flex flex-col items-center gap-2 py-2">
+                    <div class="text-5xl">🎉</div>
+                    <div class="text-lav-600 font-bold text-lg">+${res.data.xp} XP (Результат: ${res.data.score}%)</div>
+                    <div class="flex items-center gap-2 text-lav-600 font-bold"><i class="fas fa-check-circle"></i> Задача решена</div>
+                </div>`;
+        }
+    }
 }
 
 async function completeActivity() {
@@ -778,12 +868,32 @@ function renderTeacherMaterials() {
                                 <option value="game">Своя игра</option>
                             </select>
                             <input type="text" id="actTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название" required />
-                            <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3" placeholder="Описание" required></textarea>
+                            <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3" placeholder="Описание / условие" required></textarea>
+                            
+                            <div class="space-y-1">
+                                <div class="flex justify-between items-center">
+                                    <label class="text-sm text-mute">Файл из папки tasks:</label>
+                                    <button type="button" onclick="loadTaskFilesForSelect('actServerFileName', '')" class="text-xs text-peach-600 hover:underline"><i class="fas fa-sync-alt"></i></button>
+                                </div>
+                                <select id="actServerFileName" class="w-full px-3 py-2 border rounded-lg outline-none">
+                                    <option value="">-- Не использовать --</option>
+                                </select>
+                            </div>
+                            <div class="text-center text-xs text-mute">ИЛИ</div>
                             <div class="border-2 border-dashed border-sand-300 rounded-lg p-3 text-center hover:bg-sand-50 transition cursor-pointer relative">
                                 <input type="file" id="actFile" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleFileSelect(this)" />
                                 <i class="fas fa-cloud-upload-alt text-xl text-mute mb-1"></i>
-                                <div class="text-xs text-mute" id="fileNameDisplay">Прикрепить файл</div>
+                                <div class="text-xs text-mute" id="fileNameDisplay">Прикрепить файл с компьютера</div>
                             </div>
+
+                            <div id="actQuestionsContainer" class="hidden space-y-4 border-t border-sand-200 pt-3">
+                                <div class="flex justify-between items-center">
+                                    <label class="text-sm font-bold text-ink">Вопросы:</label>
+                                    <button type="button" onclick="addActQuestion()" class="text-xs bg-lav-100 text-lav-700 px-2 py-1 rounded hover:bg-lav-200 transition"><i class="fas fa-plus"></i> Добавить</button>
+                                </div>
+                                <div id="actQuestionsList" class="space-y-3"></div>
+                            </div>
+
                             <div class="flex items-center gap-2">
                                 <label class="text-sm text-mute whitespace-nowrap">XP:</label>
                                 <input type="number" id="actXp" class="w-full px-3 py-2 border rounded-lg outline-none" value="10" min="1" max="100" required />
@@ -811,7 +921,59 @@ function handleActTypeChange() {
         const cb31 = document.querySelector('.act-group-cb[value="3-1"]');
         if (cb31) cb31.checked = true;
     }
+
+    const qContainer = document.getElementById('actQuestionsContainer');
+    if (qContainer) {
+        if (type === 'test' || type === 'quiz') {
+            qContainer.classList.remove('hidden');
+        } else {
+            qContainer.classList.add('hidden');
+        }
+    }
 }
+
+// ===== Конструктор вопросов =====
+function addActQuestion() {
+    _tempQuestions.push({ text: '', options: ['', '', ''], correct: 0 });
+    renderQuestionsList();
+}
+function removeActQuestion(index) {
+    _tempQuestions.splice(index, 1);
+    renderQuestionsList();
+}
+function updateActQuestion(index, field, value) {
+    if (field === 'text') _tempQuestions[index].text = value;
+    if (field === 'opt0') _tempQuestions[index].options[0] = value;
+    if (field === 'opt1') _tempQuestions[index].options[1] = value;
+    if (field === 'opt2') _tempQuestions[index].options[2] = value;
+    if (field === 'correct') _tempQuestions[index].correct = Number(value);
+}
+
+function renderQuestionsList() {
+    const list = document.getElementById('actQuestionsList');
+    if (!list) return;
+    list.innerHTML = _tempQuestions.map((q, i) => `
+        <div class="bg-sand-50 p-3 rounded-lg border border-sand-200 relative">
+            <button type="button" onclick="removeActQuestion(${i})" class="absolute top-2 right-2 text-blush-400 hover:text-blush-600"><i class="fas fa-times"></i></button>
+            <input type="text" value="${escapeHtml(q.text)}" oninput="updateActQuestion(${i}, 'text', this.value)" class="w-full px-2 py-1 mb-2 border rounded outline-none text-sm" placeholder="Текст вопроса" required />
+            <div class="grid grid-cols-1 gap-1">
+                <div class="flex items-center gap-2">
+                    <input type="radio" name="correct_${i}" value="0" ${q.correct === 0 ? 'checked' : ''} onchange="updateActQuestion(${i}, 'correct', 0)" />
+                    <input type="text" value="${escapeHtml(q.options[0])}" oninput="updateActQuestion(${i}, 'opt0', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 1" required />
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="radio" name="correct_${i}" value="1" ${q.correct === 1 ? 'checked' : ''} onchange="updateActQuestion(${i}, 'correct', 1)" />
+                    <input type="text" value="${escapeHtml(q.options[1])}" oninput="updateActQuestion(${i}, 'opt1', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 2" required />
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="radio" name="correct_${i}" value="2" ${q.correct === 2 ? 'checked' : ''} onchange="updateActQuestion(${i}, 'correct', 2)" />
+                    <input type="text" value="${escapeHtml(q.options[2])}" oninput="updateActQuestion(${i}, 'opt2', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 3" required />
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
 
 function updateTeacherSemesterOptions(prefix) {
     const course = document.getElementById(prefix + 'Course')?.value;
@@ -967,25 +1129,196 @@ function openEditLectureModal(id) {
         </div>`;
     document.body.appendChild(modal);
 
-    // Заполняем поля текущими значениями
     document.getElementById('editLecCourse').value = String(lec.course);
     updateTeacherSemesterOptions('editLec');
     document.getElementById('editLecSemester').value = String(lec.semester);
     document.getElementById('editLecTitle').value = lec.title;
     document.getElementById('editLecContent').value = lec.content || '';
 
-    // Загружаем список PDF и выделяем текущий
     loadLectureFilesForSelect('editLecFileName', lec.file_name || '');
 
     document.getElementById('editLectureForm').addEventListener('submit', (e) => handleEditLecture(e, id));
 }
 
+function openEditActivityModal(id) {
+    const act = _allActivities.find(a => Number(a.id) === Number(id));
+    if (!act) return;
+    const existing = document.getElementById('editActivityModal');
+    if (existing) existing.remove();
+    
+    // Инициализируем массив вопросов для редактирования
+    _editTempQuestions = act.questions ? act.questions.map(q => ({
+        text: q.question_text,
+        options: q.options,
+        correct: q.correct_option
+    })) : [];
+
+    const modal = document.createElement('div');
+    modal.id = 'editActivityModal';
+    modal.innerHTML = `
+        <div class="fixed inset-0 z-[100] bg-ink/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) this.remove()">
+            <div class="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+                <h2 class="text-xl font-bold mb-4">Редактировать активность</h2>
+                <form id="editActivityForm" class="space-y-3">
+                    <div class="grid grid-cols-2 gap-2">
+                        <select id="editActCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="updateTeacherSemesterOptions('editAct')">
+                            <option value="3">3 курс</option><option value="4">4 курс</option>
+                        </select>
+                        <select id="editActSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                            <option value="1">1 сем</option><option value="2">2 сем</option>
+                        </select>
+                    </div>
+                    <select id="editActType" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="handleEditActTypeChange()">
+                        <option value="custom">Задача</option>
+                        <option value="cipher">Шифр</option>
+                        <option value="quiz">Квиз</option>
+                        <option value="test">Тест</option>
+                        <option value="game">Своя игра</option>
+                    </select>
+                    <input type="text" id="editActTitle" class="w-full px-3 py-2 border rounded-lg outline-none" required />
+                    <textarea id="editActDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3"></textarea>
+                    
+                    ${act.file_name ? `<div class="text-sm text-mute">Текущий файл: <span class="font-medium">${escapeHtml(act.file_name)}</span></div>` : ''}
+                    
+                    <div class="space-y-1">
+                        <div class="flex justify-between items-center">
+                            <label class="text-sm text-mute">Новый файл из папки tasks:</label>
+                            <button type="button" onclick="loadTaskFilesForSelect('editActServerFileName', '')" class="text-xs text-peach-600 hover:underline"><i class="fas fa-sync-alt"></i></button>
+                        </div>
+                        <select id="editActServerFileName" class="w-full px-3 py-2 border rounded-lg outline-none">
+                            <option value="">-- Не менять --</option>
+                        </select>
+                    </div>
+
+                    <div class="border-2 border-dashed border-sand-300 rounded-lg p-3 text-center hover:bg-sand-50 transition cursor-pointer relative">
+                        <input type="file" id="editActFile" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleEditActFileSelect(this)" />
+                        <i class="fas fa-cloud-upload-alt text-xl text-mute mb-1"></i>
+                        <div class="text-xs text-mute" id="editActFileNameDisplay">${act.file_name ? 'Заменить файл с компьютера' : 'Прикрепить файл'}</div>
+                    </div>
+
+                    <div id="editActQuestionsContainer" class="hidden space-y-4 border-t border-sand-200 pt-3">
+                        <div class="flex justify-between items-center">
+                            <label class="text-sm font-bold text-ink">Вопросы:</label>
+                            <button type="button" onclick="addEditActQuestion()" class="text-xs bg-lav-100 text-lav-700 px-2 py-1 rounded hover:bg-lav-200 transition"><i class="fas fa-plus"></i> Добавить</button>
+                        </div>
+                        <div id="editActQuestionsList" class="space-y-3"></div>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <label class="text-sm text-mute whitespace-nowrap">XP:</label>
+                        <input type="number" id="editActXp" class="w-full px-3 py-2 border rounded-lg outline-none" value="${act.xp || 10}" min="1" max="100" required />
+                    </div>
+                    <div class="flex gap-2 pt-2">
+                        <button type="button" onclick="document.getElementById('editActivityModal').remove()" class="flex-1 py-2 bg-sand-100 rounded-lg hover:bg-sand-200">Отмена</button>
+                        <button type="submit" class="flex-1 py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600">Сохранить</button>
+                    </div>
+                </form>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+
+    document.getElementById('editActCourse').value = String(act.course);
+    updateTeacherSemesterOptions('editAct');
+    document.getElementById('editActSemester').value = String(act.semester);
+    document.getElementById('editActType').value = act.type;
+    document.getElementById('editActTitle').value = act.title;
+    document.getElementById('editActDesc').value = act.description || '';
+
+    _editActFileData = null; _editActFileName = null; _editActFileType = null;
+    
+    handleEditActTypeChange(); // Покажет/скроет вопросы
+    renderEditQuestionsList();
+
+    document.getElementById('editActivityForm').addEventListener('submit', (e) => handleEditActivity(e, id));
+}
+
+function handleEditActTypeChange() {
+    const type = document.getElementById('editActType')?.value;
+    const qContainer = document.getElementById('editActQuestionsContainer');
+    if (qContainer) {
+        if (type === 'test' || type === 'quiz') {
+            qContainer.classList.remove('hidden');
+        } else {
+            qContainer.classList.add('hidden');
+        }
+    }
+}
+
+function addEditActQuestion() {
+    _editTempQuestions.push({ text: '', options: ['', '', ''], correct: 0 });
+    renderEditQuestionsList();
+}
+function removeEditActQuestion(index) {
+    _editTempQuestions.splice(index, 1);
+    renderEditQuestionsList();
+}
+function updateEditActQuestion(index, field, value) {
+    if (field === 'text') _editTempQuestions[index].text = value;
+    if (field === 'opt0') _editTempQuestions[index].options[0] = value;
+    if (field === 'opt1') _editTempQuestions[index].options[1] = value;
+    if (field === 'opt2') _editTempQuestions[index].options[2] = value;
+    if (field === 'correct') _editTempQuestions[index].correct = Number(value);
+}
+
+function renderEditQuestionsList() {
+    const list = document.getElementById('editActQuestionsList');
+    if (!list) return;
+    list.innerHTML = _editTempQuestions.map((q, i) => `
+        <div class="bg-sand-50 p-3 rounded-lg border border-sand-200 relative">
+            <button type="button" onclick="removeEditActQuestion(${i})" class="absolute top-2 right-2 text-blush-400 hover:text-blush-600"><i class="fas fa-times"></i></button>
+            <input type="text" value="${escapeHtml(q.text)}" oninput="updateEditActQuestion(${i}, 'text', this.value)" class="w-full px-2 py-1 mb-2 border rounded outline-none text-sm" placeholder="Текст вопроса" required />
+            <div class="grid grid-cols-1 gap-1">
+                <div class="flex items-center gap-2">
+                    <input type="radio" name="edit_correct_${i}" value="0" ${q.correct === 0 ? 'checked' : ''} onchange="updateEditActQuestion(${i}, 'correct', 0)" />
+                    <input type="text" value="${escapeHtml(q.options[0])}" oninput="updateEditActQuestion(${i}, 'opt0', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 1" required />
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="radio" name="edit_correct_${i}" value="1" ${q.correct === 1 ? 'checked' : ''} onchange="updateEditActQuestion(${i}, 'correct', 1)" />
+                    <input type="text" value="${escapeHtml(q.options[1])}" oninput="updateEditActQuestion(${i}, 'opt1', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 2" required />
+                </div>
+                <div class="flex items-center gap-2">
+                    <input type="radio" name="edit_correct_${i}" value="2" ${q.correct === 2 ? 'checked' : ''} onchange="updateEditActQuestion(${i}, 'correct', 2)" />
+                    <input type="text" value="${escapeHtml(q.options[2])}" oninput="updateEditActQuestion(${i}, 'opt2', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 3" required />
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+// ===== Загрузка файлов для селектов =====
 async function loadLectureFilesForSelect(selectId, currentValue) {
     const { ok, data } = await api('/api/teacher/lectures/files');
     const select = document.getElementById(selectId);
     if (!select || !ok) return;
     select.innerHTML = '<option value="">-- Без файла --</option>' +
         data.map(f => `<option value="${escapeHtml(f)}" ${f === currentValue ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
+}
+
+async function loadTaskFilesForSelect(selectId, currentValue) {
+    const { ok, data } = await api('/api/teacher/tasks/files');
+    const select = document.getElementById(selectId);
+    if (!select || !ok) return;
+    select.innerHTML = '<option value="">-- Не использовать --</option>' +
+        data.map(f => `<option value="${escapeHtml(f)}" ${f === currentValue ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
+}
+
+function handleEditActFileSelect(input) {
+    const file = input.files[0];
+    const display = document.getElementById('editActFileNameDisplay');
+    if (!file) {
+        _editActFileData = null; _editActFileName = null; _editActFileType = null;
+        return;
+    }
+    if (file.size > 10 * 1024 * 1024) { alert('Файл слишком большой (макс. 10 МБ)'); input.value = ''; return; }
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        _editActFileData = e.target.result.split(',')[1];
+        _editActFileName = file.name;
+        _editActFileType = file.type || 'application/octet-stream';
+        const icon = getFileIcon(file.name);
+        if (display) display.innerHTML = `<span class="text-peach-600 font-medium"><i class="fas ${icon.icon} mr-1"></i>${escapeHtml(file.name)}</span>`;
+    };
+    reader.readAsDataURL(file);
 }
 
 async function handleEditLecture(e, id) {
@@ -1008,89 +1341,6 @@ async function handleEditLecture(e, id) {
     loadTeacherMaterials();
 }
 
-function openEditActivityModal(id) {
-    const act = _allActivities.find(a => Number(a.id) === Number(id));
-    if (!act) return;
-    const existing = document.getElementById('editActivityModal');
-    if (existing) existing.remove();
-    const modal = document.createElement('div');
-    modal.id = 'editActivityModal';
-    modal.innerHTML = `
-        <div class="fixed inset-0 z-[100] bg-ink/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) this.remove()">
-            <div class="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-                <h2 class="text-xl font-bold mb-4">Редактировать активность</h2>
-                <form id="editActivityForm" class="space-y-3">
-                    <div class="grid grid-cols-2 gap-2">
-                        <select id="editActCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="updateTeacherSemesterOptions('editAct')">
-                            <option value="3">3 курс</option><option value="4">4 курс</option>
-                        </select>
-                        <select id="editActSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                            <option value="1">1 сем</option><option value="2">2 сем</option>
-                        </select>
-                    </div>
-                    <select id="editActType" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                        <option value="custom">Задача</option>
-                        <option value="cipher">Шифр</option>
-                        <option value="quiz">Квиз</option>
-                        <option value="test">Тест</option>
-                        <option value="game">Своя игра</option>
-                    </select>
-                    <input type="text" id="editActTitle" class="w-full px-3 py-2 border rounded-lg outline-none" required />
-                    <textarea id="editActDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3"></textarea>
-                    ${act.file_name ? `<div class="text-sm text-mute">Текущий файл: <span class="font-medium">${escapeHtml(act.file_name)}</span></div>` : ''}
-                    <div class="border-2 border-dashed border-sand-300 rounded-lg p-3 text-center hover:bg-sand-50 transition cursor-pointer relative">
-                        <input type="file" id="editActFile" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" onchange="handleEditActFileSelect(this)" />
-                        <i class="fas fa-cloud-upload-alt text-xl text-mute mb-1"></i>
-                        <div class="text-xs text-mute" id="editActFileNameDisplay">${act.file_name ? 'Заменить файл (оставьте пустым, чтобы сохранить текущий)' : 'Прикрепить файл'}</div>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <label class="text-sm text-mute whitespace-nowrap">XP:</label>
-                        <input type="number" id="editActXp" class="w-full px-3 py-2 border rounded-lg outline-none" value="${act.xp || 10}" min="1" max="100" required />
-                    </div>
-                    <div class="flex gap-2 pt-2">
-                        <button type="button" onclick="document.getElementById('editActivityModal').remove()" class="flex-1 py-2 bg-sand-100 rounded-lg hover:bg-sand-200">Отмена</button>
-                        <button type="submit" class="flex-1 py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600">Сохранить</button>
-                    </div>
-                </form>
-            </div>
-        </div>`;
-    document.body.appendChild(modal);
-
-    document.getElementById('editActCourse').value = String(act.course);
-    updateTeacherSemesterOptions('editAct');
-    document.getElementById('editActSemester').value = String(act.semester);
-    document.getElementById('editActType').value = act.type;
-    document.getElementById('editActTitle').value = act.title;
-    document.getElementById('editActDesc').value = act.description || '';
-
-    _editActFileData = null; _editActFileName = null; _editActFileType = null;
-
-    document.getElementById('editActivityForm').addEventListener('submit', (e) => handleEditActivity(e, id));
-}
-
-let _editActFileData = null;
-let _editActFileName = null;
-let _editActFileType = null;
-
-function handleEditActFileSelect(input) {
-    const file = input.files[0];
-    const display = document.getElementById('editActFileNameDisplay');
-    if (!file) {
-        _editActFileData = null; _editActFileName = null; _editActFileType = null;
-        return;
-    }
-    if (file.size > 10 * 1024 * 1024) { alert('Файл слишком большой (макс. 10 МБ)'); input.value = ''; return; }
-    const reader = new FileReader();
-    reader.onload = function(e) {
-        _editActFileData = e.target.result.split(',')[1];
-        _editActFileName = file.name;
-        _editActFileType = file.type || 'application/octet-stream';
-        const icon = getFileIcon(file.name);
-        if (display) display.innerHTML = `<span class="text-peach-600 font-medium"><i class="fas ${icon.icon} mr-1"></i>${escapeHtml(file.name)}</span>`;
-    };
-    reader.readAsDataURL(file);
-}
-
 async function handleEditActivity(e, id) {
     e.preventDefault();
     const course = Number(document.getElementById('editActCourse').value);
@@ -1099,15 +1349,22 @@ async function handleEditActivity(e, id) {
     const title = document.getElementById('editActTitle').value.trim();
     const description = document.getElementById('editActDesc').value.trim();
     const xp = Number(document.getElementById('editActXp').value) || 10;
+    const serverFileName = document.getElementById('editActServerFileName').value;
 
     if (!title) { alert('Введите название'); return; }
 
-    // Если файл не менялся, не отправляем fileData (сервер сохранит старый)
     const body = { course, semester, type, title, description, xp };
-    if (_editActFileData) {
+    
+    if (serverFileName) {
+        body.serverFileName = serverFileName;
+    } else if (_editActFileData) {
         body.fileData = _editActFileData;
         body.fileName = _editActFileName;
         body.fileType = _editActFileType;
+    }
+
+    if (type === 'test' || type === 'quiz') {
+        body.questions = _editTempQuestions;
     }
 
     const { ok, data } = await api(`/api/teacher/activities/${id}`, { method: 'PUT', body: JSON.stringify(body) });
@@ -1210,37 +1467,46 @@ async function handleAddActivity(e) {
     const title = document.getElementById('actTitle').value;
     const description = document.getElementById('actDesc').value;
     const xp = Number(document.getElementById('actXp').value) || 10;
+    const serverFileName = document.getElementById('actServerFileName').value;
 
     if (!groups.length) { alert('Выберите хотя бы одну группу'); return; }
+    if (!title) { alert('Введите название'); return; }
 
-    const { ok, data } = await api('/api/teacher/activities', {
-        method: 'POST',
-        body: JSON.stringify({
-            groups, type, title, description, xp,
-            fileData: _selectedFileData, fileName: _selectedFileName, fileType: _selectedFileType
-        })
-    });
+    const body = { groups, type, title, description, xp };
+    
+    if (serverFileName) {
+        body.serverFileName = serverFileName;
+    } else {
+        body.fileData = _selectedFileData;
+        body.fileName = _selectedFileName;
+        body.fileType = _selectedFileType;
+    }
+
+    if (type === 'test' || type === 'quiz') {
+        if (_tempQuestions.length === 0) { alert('Добавьте хотя бы один вопрос'); return; }
+        body.questions = _tempQuestions;
+    }
+
+    const { ok, data } = await api('/api/teacher/activities', { method: 'POST', body: JSON.stringify(body) });
     if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     e.target.reset();
     _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
+    _tempQuestions = [];
     const fileDisplay = document.getElementById('fileNameDisplay');
-    if (fileDisplay) fileDisplay.textContent = 'Прикрепить файл';
+    if (fileDisplay) fileDisplay.textContent = 'Прикрепить файл с компьютера';
     handleActTypeChange();
+    renderQuestionsList();
     loadTeacherMaterials();
 }
 
 // ===== Обработчик выбора файла (для добавления) =====
-let _selectedFileData = null;
-let _selectedFileName = null;
-let _selectedFileType = null;
-
 function handleFileSelect(input) {
     const file = input.files[0];
     const display = document.getElementById('fileNameDisplay');
     if (!file) {
         _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
-        if (display) display.textContent = 'Прикрепить файл';
+        if (display) display.textContent = 'Прикрепить файл с компьютера';
         return;
     }
     if (file.size > 10 * 1024 * 1024) { alert('Файл слишком большой (макс. 10 МБ)'); input.value = ''; return; }
@@ -1268,6 +1534,7 @@ function logout() {
     _allLectures = [];
     _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
     _editActFileData = null; _editActFileName = null; _editActFileType = null;
+    _tempQuestions = []; _editTempQuestions = [];
     closeLectureModal();
     navigate('login');
 }
@@ -1323,8 +1590,11 @@ function renderApp() {
         loadStudents();
     }
     if (state.currentPage === 'teacher-materials' && state.isAuthenticated) {
+        _tempQuestions = [];
+        renderQuestionsList();
         loadTeacherMaterials();
         loadLectureFilesForSelect('lecFileName', '');
+        loadTaskFilesForSelect('actServerFileName', '');
         handleActTypeChange();
     }
     if (state.currentPage === 'materials') loadMaterials();

@@ -16,10 +16,15 @@ const saltRounds = 10;
 app.disable('x-powered-by');
 app.use(express.json({ limit: '20mb' }));
 
+// Папки для файлов
 const LECTURES_DIR = path.join(__dirname, 'lectures');
+const TASKS_DIR = path.join(__dirname, 'tasks');
+
 if (!fs.existsSync(LECTURES_DIR)) fs.mkdirSync(LECTURES_DIR);
+if (!fs.existsSync(TASKS_DIR)) fs.mkdirSync(TASKS_DIR);
 
 app.use('/lectures', express.static(LECTURES_DIR));
+app.use('/tasks', express.static(TASKS_DIR)); // Раздаём задачи
 
 const limits = new Map();
 const SESSION_MS = 8 * 60 * 60 * 1000;
@@ -53,14 +58,6 @@ function requireAuth(allowedRoles) {
 
 const requireStudent = requireAuth(['student']);
 const requireTeacher = requireAuth(['teacher']);
-
-async function ensureLectureColumns() {
-    const cols = ['file_data', 'file_name', 'file_type', 'is_visible'];
-    for (const col of cols) {
-        try { await db.execute({ sql: `ALTER TABLE lectures ADD COLUMN ${col} TEXT`, args: [] }); }
-        catch (e) { /* колонка уже есть */ }
-    }
-}
 
 async function getStudentMeta(userId) {
     const { rows } = await db.execute({ sql: 'SELECT course, semester, group_label FROM students WHERE id = ?', args: [userId] });
@@ -277,7 +274,6 @@ app.get('/api/lectures/:id', requireAuth(['student', 'teacher']), async (req, re
     res.json(rows[0]);
 });
 
-// НОВОЕ: принимает массив groups
 app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
     const { groups, title, content, fileName } = req.body;
     if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
@@ -361,15 +357,53 @@ app.get('/api/activities', requireAuth(['student', 'teacher']), async (req, res)
     if (req.userRole === 'student') {
         const meta = await getStudentMeta(req.userId);
         if (!meta || meta.group_label !== CIPHER_GROUP) result = rows.filter(a => a.type !== 'cipher');
+    } else if (req.userRole === 'teacher') {
+        // Подгружаем вопросы для преподавателя, чтобы он мог их редактировать
+        for (let a of result) {
+            if (a.type === 'test' || a.type === 'quiz') {
+                const { rows: qRows } = await db.execute({ 
+                    sql: 'SELECT id, question_text, options_json, correct_option FROM activity_questions WHERE activity_id = ? ORDER BY id ASC', 
+                    args: [a.id] 
+                });
+                a.questions = qRows.map(q => ({ 
+                    id: q.id, 
+                    question_text: q.question_text, 
+                    options: JSON.parse(q.options_json), 
+                    correct_option: q.correct_option 
+                }));
+            }
+        }
     }
     res.json(result);
+});
+
+// Список файлов в папке tasks
+app.get('/api/teacher/tasks/files', requireTeacher, (req, res) => {
+    try {
+        const files = fs.readdirSync(TASKS_DIR).sort((a, b) => a.localeCompare(b));
+        res.json(files);
+    } catch (e) { res.json([]); }
 });
 
 app.get('/api/activities/:id', requireStudent, async (req, res) => {
     const act = await getActivityForStudent(req.userId, Number(req.params.id));
     if (!act) return res.status(404).json({ message: 'Не найдено' });
     const { rows: comp } = await db.execute({ sql: 'SELECT 1 FROM completions WHERE student_id = ? AND activity_id = ?', args: [req.userId, act.id] });
-    res.json({ ...act, completed: comp.length > 0 });
+    
+    let questions = [];
+    if (act.type === 'test' || act.type === 'quiz') {
+        const { rows: qRows } = await db.execute({
+            sql: 'SELECT id, question_text, options_json FROM activity_questions WHERE activity_id = ? ORDER BY id ASC',
+            args: [act.id]
+        });
+        questions = qRows.map(r => ({
+            id: r.id,
+            text: r.question_text,
+            options: JSON.parse(r.options_json)
+        }));
+    }
+
+    res.json({ ...act, completed: comp.length > 0, questions });
 });
 
 app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
@@ -381,20 +415,64 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
         return res.json({ message: 'Уже выполнено', xp: 0, already: true });
     }
 
-    try {
-        await db.execute({ sql: 'INSERT INTO completions (student_id, activity_id) VALUES (?, ?)', args: [req.userId, act.id] });
-        res.json({ message: 'OK', xp: Number(act.xp) || 10 });
-    } catch (err) { res.status(400).json({ message: 'Ошибка' }); }
+    // Логика проверки для тестов и квизов
+    if (act.type === 'test' || act.type === 'quiz') {
+        const { answers } = req.body;
+        if (!Array.isArray(answers)) return res.status(400).json({ message: 'Нет ответов' });
+
+        const { rows: qRows } = await db.execute({
+            sql: 'SELECT correct_option FROM activity_questions WHERE activity_id = ? ORDER BY id ASC',
+            args: [act.id]
+        });
+        if (qRows.length === 0) return res.status(400).json({ message: 'В тесте нет вопросов' });
+
+        let correctCount = 0;
+        for (let i = 0; i < qRows.length; i++) {
+            if (Number(answers[i]) === Number(qRows[i].correct_option)) {
+                correctCount++;
+            }
+        }
+
+        const scorePercent = Math.round((correctCount / qRows.length) * 100);
+        if (scorePercent < 70) {
+            return res.status(400).json({ message: 'Тест не пройден', score: scorePercent });
+        }
+
+        try {
+            await db.execute({ sql: 'INSERT INTO completions (student_id, activity_id) VALUES (?, ?)', args: [req.userId, act.id] });
+            res.json({ message: 'OK', xp: Number(act.xp) || 10, score: scorePercent });
+        } catch (err) { res.status(400).json({ message: 'Ошибка' }); }
+
+    } else {
+        // Обычные задачи (custom, cipher, game)
+        try {
+            await db.execute({ sql: 'INSERT INTO completions (student_id, activity_id) VALUES (?, ?)', args: [req.userId, act.id] });
+            res.json({ message: 'OK', xp: Number(act.xp) || 10 });
+        } catch (err) { res.status(400).json({ message: 'Ошибка' }); }
+    }
 });
 
-// НОВОЕ: принимает массив groups
 app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
-    const { groups, type, title, description, xp, fileData, fileName, fileType } = req.body;
+    const { groups, type, title, description, xp, fileData, fileName, fileType, serverFileName, questions } = req.body;
     if (!ACTIVITY_TYPES.includes(type)) return res.status(400).json({ message: 'Неверный тип активности' });
     if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
 
     const groupList = Array.isArray(groups) ? groups : [];
     if (!groupList.length) return res.status(400).json({ message: 'Выберите хотя бы одну группу' });
+
+    // Обработка файла
+    let finalFileData = fileData || null;
+    let finalFileName = fileName || null;
+    let finalFileType = fileType || null;
+
+    if (serverFileName) {
+        if (!fs.existsSync(path.join(TASKS_DIR, serverFileName))) {
+            return res.status(400).json({ message: 'Файл не найден в папке tasks' });
+        }
+        finalFileName = serverFileName;
+        finalFileData = null; // Файл лежит на сервере
+        finalFileType = serverFileName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream';
+    }
 
     const parsed = [];
     for (const g of groupList) {
@@ -408,17 +486,30 @@ app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
     }
 
     for (const [c, s] of parsed) {
-        await db.execute({
+        const result = await db.execute({
             sql: 'INSERT INTO activities (course, semester, type, title, description, xp, file_data, file_name, file_type, is_visible) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
-            args: [c, s, type, title, description || '', Number(xp) || 10, fileData || null, fileName || null, fileType || null]
+            args: [c, s, type, title, description || '', Number(xp) || 10, finalFileData, finalFileName, finalFileType]
         });
+        
+        // Сохраняем вопросы для тестов и квизов (поддерживаем оба формата: text/correct и question_text/correct_option)
+        const actId = Number(result.lastInsertRowid);
+        if ((type === 'test' || type === 'quiz') && Array.isArray(questions)) {
+            for (const q of questions) {
+                const qText = q.text || q.question_text;
+                const qCorrect = q.correct !== undefined ? q.correct : q.correct_option;
+                await db.execute({
+                    sql: 'INSERT INTO activity_questions (activity_id, question_text, options_json, correct_option) VALUES (?, ?, ?, ?)',
+                    args: [actId, qText, JSON.stringify(q.options), Number(qCorrect)]
+                });
+            }
+        }
     }
     res.json({ message: 'OK' });
 });
 
 app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
-    const { course, semester, type, title, description, xp, fileData, fileName, fileType } = req.body;
+    const { course, semester, type, title, description, xp, fileData, fileName, fileType, serverFileName, questions } = req.body;
     const c = Number(course), s = Number(semester);
     if (!id) return res.status(400).json({ message: 'Неверный ID' });
     if (![3, 4].includes(c) || ![1, 2].includes(s)) return res.status(400).json({ message: 'Неверный курс/семестр' });
@@ -427,10 +518,29 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     if (type === 'cipher' && !(c === 3 && s === 1)) {
         return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
     }
-    if (fileData) {
+
+    let finalFileData = null;
+    let finalFileName = null;
+    let finalFileType = null;
+
+    if (serverFileName) {
+        if (!fs.existsSync(path.join(TASKS_DIR, serverFileName))) {
+            return res.status(400).json({ message: 'Файл не найден в папке tasks' });
+        }
+        finalFileName = serverFileName;
+        finalFileData = null;
+        finalFileType = serverFileName.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/octet-stream';
+    } else if (fileData) {
+        finalFileData = fileData;
+        finalFileName = fileName;
+        finalFileType = fileType;
+    }
+
+    // Если файл не менялся - сохраняем старый
+    if (serverFileName || fileData) {
         await db.execute({
             sql: `UPDATE activities SET course = ?, semester = ?, type = ?, title = ?, description = ?, xp = ?, file_data = ?, file_name = ?, file_type = ? WHERE id = ?`,
-            args: [c, s, type, title, description || '', Number(xp) || 10, fileData, fileName || null, fileType || null, id]
+            args: [c, s, type, title, description || '', Number(xp) || 10, finalFileData, finalFileName, finalFileType, id]
         });
     } else {
         await db.execute({
@@ -438,6 +548,24 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
             args: [c, s, type, title, description || '', Number(xp) || 10, id]
         });
     }
+
+    // Обновляем вопросы (поддерживаем оба формата полей)
+    if (type === 'test' || type === 'quiz') {
+        await db.execute({ sql: 'DELETE FROM activity_questions WHERE activity_id = ?', args: [id] });
+        if (Array.isArray(questions)) {
+            for (const q of questions) {
+                const qText = q.text || q.question_text;
+                const qCorrect = q.correct !== undefined ? q.correct : q.correct_option;
+                await db.execute({
+                    sql: 'INSERT INTO activity_questions (activity_id, question_text, options_json, correct_option) VALUES (?, ?, ?, ?)',
+                    args: [id, qText, JSON.stringify(q.options), Number(qCorrect)]
+                });
+            }
+        }
+    } else {
+        await db.execute({ sql: 'DELETE FROM activity_questions WHERE activity_id = ?', args: [id] });
+    }
+
     res.json({ message: 'OK' });
 });
 
@@ -451,6 +579,7 @@ app.patch('/api/teacher/activities/:id/visibility', requireTeacher, async (req, 
 
 app.delete('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     await db.execute({ sql: 'DELETE FROM completions WHERE activity_id = ?', args: [req.params.id] });
+    await db.execute({ sql: 'DELETE FROM activity_questions WHERE activity_id = ?', args: [req.params.id] });
     await db.execute({ sql: 'DELETE FROM activities WHERE id = ?', args: [req.params.id] });
     res.json({ message: 'OK' });
 });
@@ -478,7 +607,6 @@ app.use((err, req, res, next) => {
 (async () => {
     try {
         await dbReady; await teacherDbReady;
-        await ensureLectureColumns();
         await ensureTeacherExists();
         app.listen(port, '0.0.0.0', () => console.log(`🚀 http://localhost:${port}`));
     } catch (err) { console.error('❌', err); process.exit(1); }
