@@ -16,11 +16,9 @@ const saltRounds = 10;
 app.disable('x-powered-by');
 app.use(express.json({ limit: '20mb' }));
 
-// Создаем папку lectures, если её нет
 const LECTURES_DIR = path.join(__dirname, 'lectures');
 if (!fs.existsSync(LECTURES_DIR)) fs.mkdirSync(LECTURES_DIR);
 
-// Раздаём файлы из папки lectures
 app.use('/lectures', express.static(LECTURES_DIR));
 
 const limits = new Map();
@@ -279,24 +277,33 @@ app.get('/api/lectures/:id', requireAuth(['student', 'teacher']), async (req, re
     res.json(rows[0]);
 });
 
+// НОВОЕ: принимает массив groups
 app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
-    const { course, semester, title, content, fileName } = req.body;
+    const { groups, title, content, fileName } = req.body;
     if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
-    
     if ((!content || !String(content).trim()) && !fileName) {
         return res.status(400).json({ message: 'Добавьте текст лекции или выберите PDF-файл' });
     }
     if (fileName && !fs.existsSync(path.join(LECTURES_DIR, fileName))) {
         return res.status(400).json({ message: 'Файл не найден в папке lectures' });
     }
+    const groupList = Array.isArray(groups) ? groups : [];
+    if (!groupList.length) return res.status(400).json({ message: 'Выберите хотя бы одну группу' });
 
-    await db.execute({
-        sql: 'INSERT INTO lectures (course, semester, title, content, file_name, file_type, is_visible) VALUES (?, ?, ?, ?, ?, ?, 1)',
-        args: [
-            Number(course), Number(semester), String(title).trim(), content || '',
-            fileName || null, fileName ? 'application/pdf' : null
-        ]
-    });
+    const parsed = [];
+    for (const g of groupList) {
+        const [c, s] = String(g).split('-').map(Number);
+        if (![3, 4].includes(c) || ![1, 2].includes(s)) return res.status(400).json({ message: `Неверная группа: ${g}` });
+        if (c === 4 && s !== 1) return res.status(400).json({ message: 'Для 4 курса только 1 семестр' });
+        parsed.push([c, s]);
+    }
+
+    for (const [c, s] of parsed) {
+        await db.execute({
+            sql: 'INSERT INTO lectures (course, semester, title, content, file_name, file_type, is_visible) VALUES (?, ?, ?, ?, ?, ?, 1)',
+            args: [c, s, String(title).trim(), content || '', fileName || null, fileName ? 'application/pdf' : null]
+        });
+    }
     res.json({ message: 'OK' });
 });
 
@@ -380,23 +387,35 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
     } catch (err) { res.status(400).json({ message: 'Ошибка' }); }
 });
 
+// НОВОЕ: принимает массив groups
 app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
-    const { course, semester, type, title, description, xp, fileData, fileName, fileType } = req.body;
-    const c = Number(course), s = Number(semester);
-    if (![3, 4].includes(c) || ![1, 2].includes(s)) return res.status(400).json({ message: 'Неверный курс/семестр' });
+    const { groups, type, title, description, xp, fileData, fileName, fileType } = req.body;
     if (!ACTIVITY_TYPES.includes(type)) return res.status(400).json({ message: 'Неверный тип активности' });
     if (!title || !String(title).trim()) return res.status(400).json({ message: 'Название обязательно' });
-    if (type === 'cipher' && !(c === 3 && s === 1)) {
-        return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
+
+    const groupList = Array.isArray(groups) ? groups : [];
+    if (!groupList.length) return res.status(400).json({ message: 'Выберите хотя бы одну группу' });
+
+    const parsed = [];
+    for (const g of groupList) {
+        const [c, s] = String(g).split('-').map(Number);
+        if (![3, 4].includes(c) || ![1, 2].includes(s)) return res.status(400).json({ message: `Неверная группа: ${g}` });
+        if (c === 4 && s !== 1) return res.status(400).json({ message: 'Для 4 курса только 1 семестр' });
+        if (type === 'cipher' && !(c === 3 && s === 1)) {
+            return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
+        }
+        parsed.push([c, s]);
     }
-    await db.execute({
-        sql: 'INSERT INTO activities (course, semester, type, title, description, xp, file_data, file_name, file_type, is_visible) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
-        args: [c, s, type, title, description || '', Number(xp) || 10, fileData || null, fileName || null, fileType || null]
-    });
+
+    for (const [c, s] of parsed) {
+        await db.execute({
+            sql: 'INSERT INTO activities (course, semester, type, title, description, xp, file_data, file_name, file_type, is_visible) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
+            args: [c, s, type, title, description || '', Number(xp) || 10, fileData || null, fileName || null, fileType || null]
+        });
+    }
     res.json({ message: 'OK' });
 });
 
-// ИСПРАВЛЕНО: сохраняем старый файл, если новый не передан
 app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
     const { course, semester, type, title, description, xp, fileData, fileName, fileType } = req.body;
@@ -408,15 +427,12 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     if (type === 'cipher' && !(c === 3 && s === 1)) {
         return res.status(400).json({ message: 'Шифры доступны только для группы 3.1' });
     }
-
     if (fileData) {
-        // Новый файл — обновляем все поля, включая файл
         await db.execute({
             sql: `UPDATE activities SET course = ?, semester = ?, type = ?, title = ?, description = ?, xp = ?, file_data = ?, file_name = ?, file_type = ? WHERE id = ?`,
             args: [c, s, type, title, description || '', Number(xp) || 10, fileData, fileName || null, fileType || null, id]
         });
     } else {
-        // Файл не передан — сохраняем старые значения в БД
         await db.execute({
             sql: `UPDATE activities SET course = ?, semester = ?, type = ?, title = ?, description = ?, xp = ? WHERE id = ?`,
             args: [c, s, type, title, description || '', Number(xp) || 10, id]

@@ -737,13 +737,13 @@ function renderTeacherMaterials() {
                     <div class="cyber-card p-6">
                         <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-book text-lav-600"></i>Добавить лекцию</h3>
                         <form id="addLectureForm" class="space-y-3">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select id="lecCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="updateTeacherSemesterOptions('lec')">
-                                    <option value="3">3 курс</option><option value="4">4 курс</option>
-                                </select>
-                                <select id="lecSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                                    <option value="1">1 сем</option><option value="2">2 сем</option>
-                                </select>
+                            <div class="space-y-1">
+                                <label class="text-sm text-mute">Группы:</label>
+                                <div id="lecGroups" class="flex flex-wrap gap-3">
+                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="3-1" class="lec-group-cb" /> 3.1</label>
+                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="3-2" class="lec-group-cb" /> 3.2</label>
+                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="4-1" class="lec-group-cb" /> 4.1</label>
+                                </div>
                             </div>
                             <input type="text" id="lecTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название темы" required />
                             <div class="space-y-1">
@@ -762,15 +762,15 @@ function renderTeacherMaterials() {
                     <div class="cyber-card p-6">
                         <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-tasks text-peach-600"></i>Добавить активность</h3>
                         <form id="addActivityForm" class="space-y-3">
-                            <div class="grid grid-cols-2 gap-2">
-                                <select id="actCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="updateTeacherSemesterOptions('act')">
-                                    <option value="3">3 курс</option><option value="4">4 курс</option>
-                                </select>
-                                <select id="actSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
-                                    <option value="1">1 сем</option><option value="2">2 сем</option>
-                                </select>
+                            <div class="space-y-1">
+                                <label class="text-sm text-mute">Группы:</label>
+                                <div id="actGroups" class="flex flex-wrap gap-3">
+                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="3-1" class="act-group-cb" /> 3.1</label>
+                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="3-2" class="act-group-cb" /> 3.2</label>
+                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="4-1" class="act-group-cb" /> 4.1</label>
+                                </div>
                             </div>
-                            <select id="actType" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                            <select id="actType" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="handleActTypeChange()">
                                 <option value="custom">Задача</option>
                                 <option value="cipher">Шифр</option>
                                 <option value="quiz">Квиз</option>
@@ -794,6 +794,23 @@ function renderTeacherMaterials() {
                 </div>
             </div>
         </div>`;
+}
+
+function handleActTypeChange() {
+    const type = document.getElementById('actType')?.value;
+    const cbs = document.querySelectorAll('.act-group-cb');
+    cbs.forEach(cb => {
+        if (type === 'cipher' && cb.value !== '3-1') {
+            cb.checked = false;
+            cb.disabled = true;
+        } else {
+            cb.disabled = false;
+        }
+    });
+    if (type === 'cipher') {
+        const cb31 = document.querySelector('.act-group-cb[value="3-1"]');
+        if (cb31) cb31.checked = true;
+    }
 }
 
 function updateTeacherSemesterOptions(prefix) {
@@ -1166,50 +1183,50 @@ async function handleTeacherPasswordChange(e) {
 
 async function handleAddLecture(e) {
     e.preventDefault();
-    const course = Number(document.getElementById('lecCourse').value);
-    const semester = Number(document.getElementById('lecSemester').value);
+    const groups = Array.from(document.querySelectorAll('.lec-group-cb:checked')).map(cb => cb.value);
     const title = document.getElementById('lecTitle').value.trim();
     const content = document.getElementById('lecContent').value.trim();
     const fileName = document.getElementById('lecFileName').value;
 
+    if (!groups.length) { alert('Выберите хотя бы одну группу'); return; }
     if (!title) { alert('Введите название'); return; }
     if (!content && !fileName) { alert('Добавьте текст или выберите PDF'); return; }
 
     const { ok, data } = await api('/api/teacher/lectures', {
         method: 'POST',
-        body: JSON.stringify({ course, semester, title, content, fileName })
+        body: JSON.stringify({ groups, title, content, fileName })
     });
     if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     e.target.reset();
-    updateTeacherSemesterOptions('lec');
     loadLectureFilesForSelect('lecFileName', '');
     loadTeacherMaterials();
 }
 
 async function handleAddActivity(e) {
     e.preventDefault();
-    const course = Number(document.getElementById('actCourse').value);
-    const semester = Number(document.getElementById('actSemester').value);
+    const groups = Array.from(document.querySelectorAll('.act-group-cb:checked')).map(cb => cb.value);
     const type = document.getElementById('actType').value;
     const title = document.getElementById('actTitle').value;
     const description = document.getElementById('actDesc').value;
     const xp = Number(document.getElementById('actXp').value) || 10;
 
+    if (!groups.length) { alert('Выберите хотя бы одну группу'); return; }
+
     const { ok, data } = await api('/api/teacher/activities', {
         method: 'POST',
         body: JSON.stringify({
-            course, semester, type, title, description, xp,
+            groups, type, title, description, xp,
             fileData: _selectedFileData, fileName: _selectedFileName, fileType: _selectedFileType
         })
     });
     if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     e.target.reset();
-    updateTeacherSemesterOptions('act');
     _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
     const fileDisplay = document.getElementById('fileNameDisplay');
     if (fileDisplay) fileDisplay.textContent = 'Прикрепить файл';
+    handleActTypeChange();
     loadTeacherMaterials();
 }
 
@@ -1308,8 +1325,7 @@ function renderApp() {
     if (state.currentPage === 'teacher-materials' && state.isAuthenticated) {
         loadTeacherMaterials();
         loadLectureFilesForSelect('lecFileName', '');
-        updateTeacherSemesterOptions('lec');
-        updateTeacherSemesterOptions('act');
+        handleActTypeChange();
     }
     if (state.currentPage === 'materials') loadMaterials();
     if (state.currentPage === 'activity') loadActivity();
