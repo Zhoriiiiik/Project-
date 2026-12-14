@@ -20,9 +20,7 @@ let state = {
 
 let _allActivities = [];
 let _allLectures = [];
-
-// Для создания/редактирования вопросов
-let _tempQuestions = []; 
+let _tempQuestions = [];
 let _editTempQuestions = [];
 let _selectedFileData = null;
 let _selectedFileName = null;
@@ -30,6 +28,8 @@ let _selectedFileType = null;
 let _editActFileData = null;
 let _editActFileName = null;
 let _editActFileType = null;
+let quizTimerInterval = null;
+let quizTimeLeft = 0;
 
 // ============ ВСПОМОГАТЕЛЬНЫЕ ============
 function escapeHtml(str) {
@@ -41,12 +41,16 @@ function formatDate(dateStr) {
     try { const d = new Date(dateStr.replace(' ', 'T') + 'Z'); return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
     catch (e) { return dateStr; }
 }
+function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
 async function api(path, opts = {}) {
     const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
     let data = null; try { data = await res.json(); } catch {}
     return { ok: res.ok, data: data || {}, status: res.status };
 }
-
 function getFileIcon(fileName) {
     if (!fileName) return null;
     const ext = fileName.split('.').pop().toLowerCase();
@@ -59,13 +63,12 @@ function getFileIcon(fileName) {
     if (['html', 'css', 'json'].includes(ext)) return { icon: 'fa-file-code', color: 'text-peach-600', bg: 'bg-peach-50' };
     return { icon: 'fa-file', color: 'text-mute', bg: 'bg-sand-100' };
 }
-
 const TYPE_CONFIG = {
-    custom: { label: 'Задача',    icon: 'fa-pen-fancy',    bg: 'bg-lav-50',   border: 'border-lav-200',   text: 'text-lav-700',   iconBg: 'bg-lav-100' },
-    cipher: { label: 'Шифры',     icon: 'fa-key',          bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100' },
-    quiz:   { label: 'Квиз',      icon: 'fa-question',     bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100' },
-    game:   { label: 'Своя игра', icon: 'fa-dice',         bg: 'bg-sand-200', border: 'border-sand-300',  text: 'text-ink',       iconBg: 'bg-sand-300' },
-    test:   { label: 'Тест',      icon: 'fa-check-square', bg: 'bg-peach-100',border: 'border-peach-300', text: 'text-peach-700', iconBg: 'bg-peach-200' }
+    custom: { label: 'Задача', icon: 'fa-pen-fancy', bg: 'bg-lav-50', border: 'border-lav-200', text: 'text-lav-700', iconBg: 'bg-lav-100' },
+    cipher: { label: 'Шифры', icon: 'fa-key', bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100' },
+    quiz: { label: 'Квиз', icon: 'fa-question', bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100' },
+    game: { label: 'Своя игра', icon: 'fa-dice', bg: 'bg-sand-200', border: 'border-sand-300', text: 'text-ink', iconBg: 'bg-sand-300' },
+    test: { label: 'Тест', icon: 'fa-check-square', bg: 'bg-peach-100', border: 'border-peach-300', text: 'text-peach-700', iconBg: 'bg-peach-200' }
 };
 
 // ============ ШАПКА ============
@@ -89,16 +92,21 @@ function renderHeader() {
                     </button>
 
                     ${isTeacher ? `
-                    <div class="flex items-center gap-1 sm:gap-2">
-                        <button onclick="navigate('teacher-students')" class="px-3 py-2 rounded-xl text-sm font-medium transition ${state.currentPage === 'teacher-students' ? 'bg-sand-200 text-ink' : 'text-mute hover:bg-sand-100'}">
-                            <i class="fas fa-users mr-1"></i><span class="hidden sm:inline">Студенты</span>
-                        </button>
-                        <button onclick="navigate('teacher-materials')" class="px-3 py-2 rounded-xl text-sm font-medium transition ${state.currentPage === 'teacher-materials' ? 'bg-sand-200 text-ink' : 'text-mute hover:bg-sand-100'}">
-                            <i class="fas fa-book mr-1"></i><span class="hidden sm:inline">Материалы</span>
-                        </button>
-                        <button onclick="navigate('teacher')" class="px-3 py-2 rounded-xl text-sm font-medium transition ${state.currentPage === 'teacher' ? 'bg-sand-200 text-ink' : 'text-mute hover:bg-sand-100'}">
-                            <i class="fas fa-user-circle mr-1"></i><span class="hidden sm:inline">Кабинет</span>
-                        </button>
+                    <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-1 bg-sand-100 p-1 rounded-xl flex-wrap">
+                            <button onclick="navigate('teacher-students')" class="px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition ${state.currentPage === 'teacher-students' ? 'bg-white text-peach-600 shadow-sm' : 'text-mute hover:text-ink'}">
+                                <i class="fas fa-users"></i><span class="hidden sm:inline">Студенты</span>
+                            </button>
+                            <button onclick="navigate('teacher-materials')" class="px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition ${state.currentPage === 'teacher-materials' ? 'bg-white text-peach-600 shadow-sm' : 'text-mute hover:text-ink'}">
+                                <i class="fas fa-book"></i><span class="hidden sm:inline">Материалы</span>
+                            </button>
+                            <button onclick="navigate('teacher-submissions')" class="px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition ${state.currentPage === 'teacher-submissions' ? 'bg-white text-peach-600 shadow-sm' : 'text-mute hover:text-ink'}">
+                                <i class="fas fa-camera"></i><span class="hidden sm:inline">Проверка</span>
+                            </button>
+                            <button onclick="navigate('teacher')" class="px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 transition ${state.currentPage === 'teacher' ? 'bg-white text-peach-600 shadow-sm' : 'text-mute hover:text-ink'}">
+                                <i class="fas fa-user-circle"></i><span class="hidden sm:inline">Кабинет</span>
+                            </button>
+                        </div>
                         <button onclick="logout()" class="w-9 h-9 rounded-xl flex items-center justify-center text-blush-400 hover:bg-blush-50 transition" title="Выйти">
                             <i class="fas fa-sign-out-alt"></i>
                         </button>
@@ -380,7 +388,7 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
                  <div class="bg-white/90 backdrop-blur px-4 py-3 rounded-xl shadow-sm text-ink font-medium flex items-center gap-2"><i class="fas fa-spinner fa-spin text-peach-500"></i> Загрузка лекции...</div>
              </div>
            </div>`
-        : `<div class="flex-1 overflow-auto p-6"><p class="text-ink whitespace-pre-wrap leading-relaxed">${escapeHtml(textContent)}</p></div>`;
+        : `<div class="flex-1 overflow-auto p-6"><p class="text-ink whitespace-pre-wrap leading-relaxed text-lg">${escapeHtml(textContent)}</p></div>`;
     const actionsHtml = pdfUrl ? `
         <a href="${pdfUrl}" download="${escapeHtml(fileName || 'lecture.pdf')}" class="px-3 py-1.5 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-download mr-1"></i>Скачать</a>
         <a href="${pdfUrl}" target="_blank" rel="noopener" class="px-3 py-1.5 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-external-link-alt mr-1"></i>В новой вкладке</a>
@@ -408,7 +416,7 @@ async function renderPdfInModal(url) {
         const pdf = await pdfjsLib.getDocument(url).promise;
         for (let i = 1; i <= pdf.numPages; i++) {
             const page = await pdf.getPage(i);
-            const viewport = page.getViewport({ scale: 1.5 }); 
+            const viewport = page.getViewport({ scale: 1.5 });
             const canvas = document.createElement('canvas');
             canvas.height = viewport.height;
             canvas.width = viewport.width;
@@ -495,6 +503,7 @@ async function loadActivity() {
     const cfg = TYPE_CONFIG[data.type] || TYPE_CONFIG.custom;
     const fileIcon = data.file_name ? getFileIcon(data.file_name) : null;
     const isTest = data.type === 'test' || data.type === 'quiz';
+    const isCustom = data.type === 'custom';
 
     let downloadBtn = '';
     if (data.file_data && data.file_name) {
@@ -523,29 +532,55 @@ async function loadActivity() {
             </div>`;
     }
 
+    let photoBlock = '';
+    if (isCustom) {
+        photoBlock = `
+            <div class="mt-6 p-4 rounded-xl border border-sand-200 bg-sand-50">
+                <h3 class="font-bold text-ink mb-3"><i class="fas fa-camera text-peach-500 mr-2"></i>Фото решения</h3>
+                <div id="photosList" class="flex flex-wrap gap-2 mb-3"></div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <input type="file" id="taskPhotoInput" accept="image/*" multiple class="text-sm" />
+                    <button onclick="uploadTaskPhotos()" class="px-4 py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600 text-sm font-medium"><i class="fas fa-upload mr-1"></i>Загрузить фото</button>
+                </div>
+                <div id="photoUploadStatus" class="text-sm text-mute mt-2"></div>
+            </div>`;
+    }
+
     let actionHtml = '';
-    if (data.completed) {
-        actionHtml = `<div class="flex items-center gap-3 text-lav-600 font-bold text-lg"><i class="fas fa-check-circle text-2xl"></i> Задача решена</div>`;
-    } else if (isTest) {
+    if (isTest) {
+        const alreadyNote = data.completed
+            ? `<div class="mb-4 p-3 bg-lav-50 border border-lav-200 rounded-xl text-sm text-lav-700">Вы уже проходили этот тест. Повторное прохождение не начисляет XP.</div>`
+            : '';
+        const timerHtml = (data.type === 'quiz' && data.time_limit)
+            ? `<div class="mb-4 p-3 bg-peach-100 rounded-xl text-center font-bold text-peach-700 text-xl">Осталось: <span id="quizTimer">--:--</span></div>`
+            : '';
         actionHtml = `
-            <div class="space-y-4" id="testQuestions">
-                ${data.questions.map((q, i) => `
-                    <div class="bg-sand-50 p-4 rounded-xl border border-sand-200">
-                        <div class="font-bold text-ink mb-3">${i + 1}. ${escapeHtml(q.text)}</div>
-                        <div class="space-y-2">
-                            ${q.options.map((opt, optIdx) => `
-                                <label class="flex items-center gap-2 p-2 bg-white rounded-lg border border-sand-200 cursor-pointer hover:bg-lav-50 transition">
-                                    <input type="radio" name="q_${q.id}" value="${optIdx}" class="w-4 h-4 text-peach-600 focus:ring-peach-400" />
-                                    <span class="text-ink text-sm">${escapeHtml(opt)}</span>
-                                </label>
-                            `).join('')}
+            ${alreadyNote}
+            <div class="flex justify-end mb-2">
+                <button onclick="toggleTestFullscreen()" class="px-3 py-2 text-sm bg-sand-100 rounded-lg hover:bg-sand-200 transition"><i class="fas fa-expand mr-1"></i>На весь экран</button>
+            </div>
+            <div id="testFullscreenContainer" class="bg-white rounded-xl p-4">
+                ${timerHtml}
+                <div class="space-y-4" id="testQuestions">
+                    ${data.questions.map((q, i) => `
+                        <div class="bg-sand-50 p-4 rounded-xl border border-sand-200">
+                            <div class="font-bold text-ink mb-3 text-lg">${i + 1}. ${escapeHtml(q.text)}</div>
+                            <div class="space-y-2">
+                                ${q.options.map((opt, optIdx) => `
+                                    <label class="flex items-center gap-3 p-3 bg-white rounded-lg border border-sand-200 cursor-pointer hover:bg-lav-50 transition">
+                                        <input type="radio" name="q_${q.id}" value="${optIdx}" class="w-5 h-5 text-peach-600 focus:ring-peach-400" />
+                                        <span class="text-ink text-base">${escapeHtml(opt)}</span>
+                                    </label>
+                                `).join('')}
+                            </div>
                         </div>
-                    </div>
-                `).join('')}
+                    `).join('')}
+                </div>
             </div>
             <button onclick="submitTestAnswers()" class="neon-button w-full py-3 mt-4"><i class="fas fa-paper-plane mr-2"></i> Отправить ответы</button>
-            <div id="testResult" class="mt-4"></div>
-        `;
+            <div id="testResult" class="mt-4"></div>`;
+    } else if (data.completed) {
+        actionHtml = `<div class="flex items-center gap-3 text-lav-600 font-bold text-lg"><i class="fas fa-check-circle text-2xl"></i> Задача решена</div>`;
     } else {
         actionHtml = `<button onclick="completeActivity()" class="neon-button w-full py-3"><i class="fas fa-check mr-2"></i> Отметить как выполненное</button>`;
     }
@@ -560,31 +595,60 @@ async function loadActivity() {
                 </div>
             </div>
             <div class="p-8">
-                <p class="text-ink whitespace-pre-wrap leading-relaxed">${escapeHtml(data.description || 'Без описания')}</p>
+                <p class="text-ink whitespace-pre-wrap leading-relaxed text-lg">${escapeHtml(data.description || 'Без описания')}</p>
                 ${downloadBtn}
+                ${photoBlock}
                 <div class="mt-8 pt-6 border-t border-sand-200" id="activityAction">${actionHtml}</div>
             </div>
         </div>
     `;
+
+    if (data.type === 'quiz' && data.time_limit) startQuizTimer(data.time_limit);
+    if (isCustom) loadTaskPhotos();
 }
 
-async function submitTestAnswers() {
+function toggleTestFullscreen() {
+    const el = document.getElementById('testFullscreenContainer');
+    if (!el) return;
+    if (!document.fullscreenElement) el.requestFullscreen().catch(() => {});
+    else document.exitFullscreen();
+}
+
+function startQuizTimer(seconds) {
+    if (quizTimerInterval) clearInterval(quizTimerInterval);
+    quizTimeLeft = seconds;
+    const timerEl = document.getElementById('quizTimer');
+    if (timerEl) timerEl.textContent = formatTime(quizTimeLeft);
+    quizTimerInterval = setInterval(() => {
+        quizTimeLeft--;
+        if (timerEl) timerEl.textContent = formatTime(quizTimeLeft);
+        if (quizTimeLeft <= 0) {
+            clearInterval(quizTimerInterval);
+            quizTimerInterval = null;
+            submitTestAnswers(true);
+        }
+    }, 1000);
+}
+
+async function submitTestAnswers(auto = false) {
+    if (quizTimerInterval) { clearInterval(quizTimerInterval); quizTimerInterval = null; }
     const data = await api(`/api/activities/${state.activityId}`);
     if (!data.ok) return;
 
     const answers = data.data.questions.map(q => {
         const checked = document.querySelector(`input[name="q_${q.id}"]:checked`);
-        return checked ? Number(checked.value) : -1;
+        return { id: q.id, answer: checked ? Number(checked.value) : -1 };
     });
 
-    if (answers.includes(-1)) {
+    if (!auto && answers.some(a => a.answer === -1)) {
         alert('Ответьте на все вопросы!');
         return;
     }
 
+    const elapsed = data.data.time_limit ? data.data.time_limit - quizTimeLeft : undefined;
     const res = await api(`/api/activities/${state.activityId}/complete`, {
         method: 'POST',
-        body: JSON.stringify({ answers })
+        body: JSON.stringify({ answers, elapsed })
     });
 
     const resultDiv = document.getElementById('testResult');
@@ -594,18 +658,18 @@ async function submitTestAnswers() {
         if (resultDiv) {
             resultDiv.innerHTML = `
                 <div class="bg-blush-50 text-blush-600 p-4 rounded-xl border border-blush-200 text-center">
-                    <div class="font-bold text-lg mb-1">Тест не пройден</div>
+                    <div class="font-bold text-lg mb-1">${res.data.message || 'Тест не пройден'}</div>
                     <div>Правильных ответов: <strong>${res.data.score || 0}%</strong> (нужно 70%)</div>
                     <button onclick="submitTestAnswers()" class="mt-3 px-4 py-2 bg-blush-400 text-white rounded-lg hover:bg-blush-500 transition">Попробовать снова</button>
                 </div>`;
         }
     } else {
-        state.experience += Number(res.data.xp) || 0;
+        if (res.data.xp) state.experience += Number(res.data.xp) || 0;
         if (actionDiv) {
             actionDiv.innerHTML = `
                 <div class="flex flex-col items-center gap-2 py-2">
                     <div class="text-5xl">🎉</div>
-                    <div class="text-lav-600 font-bold text-lg">+${res.data.xp} XP (Результат: ${res.data.score}%)</div>
+                    <div class="text-lav-600 font-bold text-lg">${res.data.already ? 'Вы уже проходили этот тест' : `+${res.data.xp} XP (Результат: ${res.data.score}%)`}</div>
                     <div class="flex items-center gap-2 text-lav-600 font-bold"><i class="fas fa-check-circle"></i> Задача решена</div>
                 </div>`;
         }
@@ -628,6 +692,52 @@ async function completeActivity() {
                 <div class="text-lav-600 font-bold text-lg">+${data.xp} XP</div>
                 <div class="flex items-center gap-2 text-lav-600 font-bold"><i class="fas fa-check-circle"></i> Задача решена</div>
             </div>`;
+    }
+}
+
+async function loadTaskPhotos() {
+    const res = await api(`/api/activities/${state.activityId}/photos`);
+    const list = document.getElementById('photosList');
+    if (!list) return;
+    if (!res.ok || !res.data.photos || !res.data.photos.length) {
+        list.innerHTML = '<span class="text-xs text-mute">Фото пока нет</span>';
+        return;
+    }
+    list.innerHTML = res.data.photos.map(p => `
+        <img src="data:image/jpeg;base64,${p.photo_data}" alt="${escapeHtml(p.photo_name)}"
+             class="w-20 h-20 object-cover rounded-lg border border-sand-200 cursor-pointer"
+             onclick="window.open(this.src, '_blank')" />
+    `).join('');
+}
+
+async function uploadTaskPhotos() {
+    const input = document.getElementById('taskPhotoInput');
+    const status = document.getElementById('photoUploadStatus');
+    if (!input || !input.files.length) { if (status) status.textContent = 'Выберите фото'; return; }
+    if (input.files.length > 5) { alert('Максимум 5 фото за раз'); return; }
+    if (status) status.textContent = 'Загрузка...';
+
+    const photos = [];
+    for (const file of input.files) {
+        if (file.size > 8 * 1024 * 1024) { alert('Фото слишком большое (макс 8 МБ)'); if (status) status.textContent = ''; return; }
+        const base64 = await new Promise((resolve) => {
+            const r = new FileReader();
+            r.onload = () => resolve(r.result.split(',')[1]);
+            r.readAsDataURL(file);
+        });
+        photos.push({ name: file.name, data: base64 });
+    }
+
+    const res = await api(`/api/activities/${state.activityId}/photos`, {
+        method: 'POST',
+        body: JSON.stringify({ photos })
+    });
+    if (res.ok) {
+        if (status) status.textContent = 'Фото загружены!';
+        input.value = '';
+        loadTaskPhotos();
+    } else {
+        if (status) status.textContent = res.data.message || 'Ошибка';
     }
 }
 
@@ -700,6 +810,11 @@ function renderTeacherHome() {
                                     <div class="font-bold text-ink">Материалы</div>
                                     <div class="text-xs text-mute">Лекции и задачи</div>
                                 </button>
+                                <button onclick="navigate('teacher-submissions')" class="p-4 rounded-xl bg-blush-50 border border-blush-200 hover:bg-blush-100 transition text-left col-span-2">
+                                    <i class="fas fa-camera text-blush-600 text-xl mb-2"></i>
+                                    <div class="font-bold text-ink">Проверка работ</div>
+                                    <div class="text-xs text-mute">Фото решений студентов</div>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -737,7 +852,7 @@ async function loadTeacherHomeStats() {
 
 // ============ ПРЕПОДАВАТЕЛЬ: СТУДЕНТЫ ============
 function renderTeacherStudents() {
-    const groupBtn = (group, label) => `<button onclick="filterStudents('${group}')" class="px-4 py-1.5 rounded-lg text-sm font-bold transition ${state.studentFilterGroup === group ? 'bg-peach-400 text-white' : 'bg-sand-100 text-mute hover:bg-sand-200'}">${label}</button>`;
+    const groupBtn = (group, label) => `<button onclick="filterStudents('${group}')" class="px-4 py-2 rounded-lg text-sm font-bold transition ${state.studentFilterGroup === group ? 'bg-peach-400 text-white shadow-sm' : 'bg-sand-100 text-mute hover:bg-sand-200'}">${label}</button>`;
     return `
         <div class="w-full px-4 lg:px-6 xl:px-8 2xl:px-10 py-8 fade-in">
             <div class="flex items-center gap-3 mb-6">
@@ -799,6 +914,7 @@ async function loadStudents() {
                         <td class="py-2 pr-3 text-mute text-xs">#${s.id}</td>
                         <td class="py-2 pr-3 font-medium text-ink">${escapeHtml(s.username)}</td>
                         <td class="py-2 pr-3 text-mute text-xs">${escapeHtml(formatDate(s.registration_date))}</td>
+                        <td class="py-2 pr-3 text-peach-600 font-bold text-sm">${s.experience || 0} XP</td>
                         <td class="py-2 text-right"><button onclick="deleteStudent(${s.id})" class="text-blush-400"><i class="fas fa-times"></i></button></td>
                     </tr>`).join('')}</tbody>
             </table>
@@ -806,7 +922,7 @@ async function loadStudents() {
 }
 
 async function deleteStudent(id) { if (!confirm('Удалить?')) return; await api(`/api/teacher/students/${id}`, { method: 'DELETE' }); loadStudents(); loadStats(); }
-async function cleanupGroup(group) { if (!confirm(`Удалить группу ${group}?`)) return; if (!confirm('Точно?')) return; await api('/api/teacher/students/cleanup', { method: 'POST', body: JSON.stringify({ group, confirm: 'DELETE' }) }); loadStudents(); loadStats(); }
+async function cleanupGroup(group) { if (!confirm(`Удалить группу ${group}? Все практические задания этой группы будут скрыты (лекции останутся).`)) return; if (!confirm('Точно?')) return; await api('/api/teacher/students/cleanup', { method: 'POST', body: JSON.stringify({ group, confirm: 'DELETE' }) }); loadStudents(); loadStats(); }
 async function cleanupAll() { if (!confirm('Удалить ВСЕХ?')) return; if (!confirm('Точно?')) return; await api('/api/teacher/students/cleanup', { method: 'POST', body: JSON.stringify({ confirm: 'DELETE' }) }); loadStudents(); loadStats(); }
 
 // ============ ПРЕПОДАВАТЕЛЬ: МАТЕРИАЛЫ ============
@@ -828,54 +944,55 @@ function renderTeacherMaterials() {
                         <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-book text-lav-600"></i>Добавить лекцию</h3>
                         <form id="addLectureForm" class="space-y-3">
                             <div class="space-y-1">
-                                <label class="text-sm text-mute">Группы:</label>
-                                <div id="lecGroups" class="flex flex-wrap gap-3">
-                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="3-1" class="lec-group-cb" /> 3.1</label>
-                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="3-2" class="lec-group-cb" /> 3.2</label>
-                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="4-1" class="lec-group-cb" /> 4.1</label>
+                                <label class="text-base text-mute">Группы:</label>
+                                <div id="lecGroups" class="flex flex-wrap gap-4">
+                                    <label class="flex items-center gap-2 text-base"><input type="checkbox" value="3-1" class="lec-group-cb w-5 h-5" /> 3.1</label>
+                                    <label class="flex items-center gap-2 text-base"><input type="checkbox" value="3-2" class="lec-group-cb w-5 h-5" /> 3.2</label>
+                                    <label class="flex items-center gap-2 text-base"><input type="checkbox" value="4-1" class="lec-group-cb w-5 h-5" /> 4.1</label>
                                 </div>
                             </div>
-                            <input type="text" id="lecTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название темы" required />
+                            <input type="text" id="lecTitle" class="w-full px-3 py-3 border rounded-lg outline-none text-base" placeholder="Название темы" required />
                             <div class="space-y-1">
                                 <div class="flex justify-between items-center">
-                                    <label class="text-sm text-mute">PDF из папки:</label>
+                                    <label class="text-base text-mute">PDF из папки:</label>
                                     <button type="button" onclick="loadLectureFilesForSelect('lecFileName', '')" class="text-xs text-peach-600 hover:underline"><i class="fas fa-sync-alt"></i></button>
                                 </div>
-                                <select id="lecFileName" class="w-full px-3 py-2 border rounded-lg outline-none">
+                                <select id="lecFileName" class="w-full px-3 py-3 border rounded-lg outline-none text-base">
                                     <option value="">-- Без файла --</option>
                                 </select>
                             </div>
-                            <textarea id="lecContent" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3" placeholder="Текст лекции"></textarea>
-                            <button type="submit" class="w-full py-2 bg-lav-500 text-white rounded-lg hover:bg-lav-600">Создать</button>
+                            <textarea id="lecContent" class="w-full px-3 py-3 border rounded-lg outline-none text-base" rows="3" placeholder="Текст лекции"></textarea>
+                            <button type="submit" class="w-full py-3 bg-lav-500 text-white rounded-lg hover:bg-lav-600 text-base">Создать</button>
                         </form>
                     </div>
+
                     <div class="cyber-card p-6">
                         <h3 class="font-bold mb-4 flex items-center gap-2"><i class="fas fa-tasks text-peach-600"></i>Добавить активность</h3>
                         <form id="addActivityForm" class="space-y-3">
                             <div class="space-y-1">
-                                <label class="text-sm text-mute">Группы:</label>
-                                <div id="actGroups" class="flex flex-wrap gap-3">
-                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="3-1" class="act-group-cb" /> 3.1</label>
-                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="3-2" class="act-group-cb" /> 3.2</label>
-                                    <label class="flex items-center gap-1 text-sm"><input type="checkbox" value="4-1" class="act-group-cb" /> 4.1</label>
+                                <label class="text-base text-mute">Группы:</label>
+                                <div id="actGroups" class="flex flex-wrap gap-4">
+                                    <label class="flex items-center gap-2 text-base"><input type="checkbox" value="3-1" class="act-group-cb w-5 h-5" /> 3.1</label>
+                                    <label class="flex items-center gap-2 text-base"><input type="checkbox" value="3-2" class="act-group-cb w-5 h-5" /> 3.2</label>
+                                    <label class="flex items-center gap-2 text-base"><input type="checkbox" value="4-1" class="act-group-cb w-5 h-5" /> 4.1</label>
                                 </div>
                             </div>
-                            <select id="actType" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="handleActTypeChange()">
+                            <select id="actType" class="w-full px-3 py-3 border rounded-lg outline-none text-base" required onchange="handleActTypeChange()">
                                 <option value="custom">Задача</option>
                                 <option value="cipher">Шифр</option>
                                 <option value="quiz">Квиз</option>
                                 <option value="test">Тест</option>
                                 <option value="game">Своя игра</option>
                             </select>
-                            <input type="text" id="actTitle" class="w-full px-3 py-2 border rounded-lg outline-none" placeholder="Название" required />
-                            <textarea id="actDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3" placeholder="Описание / условие" required></textarea>
-                            
+                            <input type="text" id="actTitle" class="w-full px-3 py-3 border rounded-lg outline-none text-base" placeholder="Название" required />
+                            <textarea id="actDesc" class="w-full px-3 py-3 border rounded-lg outline-none text-base" rows="3" placeholder="Описание / условие" required></textarea>
+
                             <div class="space-y-1">
                                 <div class="flex justify-between items-center">
-                                    <label class="text-sm text-mute">Файл из папки tasks:</label>
+                                    <label class="text-base text-mute">Файл из папки tasks:</label>
                                     <button type="button" onclick="loadTaskFilesForSelect('actServerFileName', '')" class="text-xs text-peach-600 hover:underline"><i class="fas fa-sync-alt"></i></button>
                                 </div>
-                                <select id="actServerFileName" class="w-full px-3 py-2 border rounded-lg outline-none">
+                                <select id="actServerFileName" class="w-full px-3 py-3 border rounded-lg outline-none text-base">
                                     <option value="">-- Не использовать --</option>
                                 </select>
                             </div>
@@ -886,19 +1003,24 @@ function renderTeacherMaterials() {
                                 <div class="text-xs text-mute" id="fileNameDisplay">Прикрепить файл с компьютера</div>
                             </div>
 
+                            <div id="quizTimeLimitContainer" class="hidden">
+                                <label class="text-base text-mute">Время на квиз (секунд):</label>
+                                <input type="number" id="actTimeLimit" class="w-full px-3 py-3 border rounded-lg outline-none text-base" value="300" min="30" max="3600" />
+                            </div>
+
                             <div id="actQuestionsContainer" class="hidden space-y-4 border-t border-sand-200 pt-3">
                                 <div class="flex justify-between items-center">
-                                    <label class="text-sm font-bold text-ink">Вопросы:</label>
+                                    <label class="text-base font-bold text-ink">Вопросы:</label>
                                     <button type="button" onclick="addActQuestion()" class="text-xs bg-lav-100 text-lav-700 px-2 py-1 rounded hover:bg-lav-200 transition"><i class="fas fa-plus"></i> Добавить</button>
                                 </div>
                                 <div id="actQuestionsList" class="space-y-3"></div>
                             </div>
 
                             <div class="flex items-center gap-2">
-                                <label class="text-sm text-mute whitespace-nowrap">XP:</label>
-                                <input type="number" id="actXp" class="w-full px-3 py-2 border rounded-lg outline-none" value="10" min="1" max="100" required />
+                                <label class="text-base text-mute whitespace-nowrap">XP:</label>
+                                <input type="number" id="actXp" class="w-full px-3 py-3 border rounded-lg outline-none text-base" value="10" min="1" max="100" required />
                             </div>
-                            <button type="submit" class="w-full py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600">Создать</button>
+                            <button type="submit" class="w-full py-3 bg-peach-500 text-white rounded-lg hover:bg-peach-600 text-base">Создать</button>
                         </form>
                     </div>
                 </div>
@@ -923,16 +1045,11 @@ function handleActTypeChange() {
     }
 
     const qContainer = document.getElementById('actQuestionsContainer');
-    if (qContainer) {
-        if (type === 'test' || type === 'quiz') {
-            qContainer.classList.remove('hidden');
-        } else {
-            qContainer.classList.add('hidden');
-        }
-    }
+    const tlContainer = document.getElementById('quizTimeLimitContainer');
+    if (qContainer) qContainer.classList.toggle('hidden', !(type === 'test' || type === 'quiz'));
+    if (tlContainer) tlContainer.classList.toggle('hidden', type !== 'quiz');
 }
 
-// ===== Конструктор вопросов =====
 function addActQuestion() {
     _tempQuestions.push({ text: '', options: ['', '', ''], correct: 0 });
     renderQuestionsList();
@@ -948,32 +1065,24 @@ function updateActQuestion(index, field, value) {
     if (field === 'opt2') _tempQuestions[index].options[2] = value;
     if (field === 'correct') _tempQuestions[index].correct = Number(value);
 }
-
 function renderQuestionsList() {
     const list = document.getElementById('actQuestionsList');
     if (!list) return;
     list.innerHTML = _tempQuestions.map((q, i) => `
         <div class="bg-sand-50 p-3 rounded-lg border border-sand-200 relative">
             <button type="button" onclick="removeActQuestion(${i})" class="absolute top-2 right-2 text-blush-400 hover:text-blush-600"><i class="fas fa-times"></i></button>
-            <input type="text" value="${escapeHtml(q.text)}" oninput="updateActQuestion(${i}, 'text', this.value)" class="w-full px-2 py-1 mb-2 border rounded outline-none text-sm" placeholder="Текст вопроса" required />
-            <div class="grid grid-cols-1 gap-1">
-                <div class="flex items-center gap-2">
-                    <input type="radio" name="correct_${i}" value="0" ${q.correct === 0 ? 'checked' : ''} onchange="updateActQuestion(${i}, 'correct', 0)" />
-                    <input type="text" value="${escapeHtml(q.options[0])}" oninput="updateActQuestion(${i}, 'opt0', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 1" required />
-                </div>
-                <div class="flex items-center gap-2">
-                    <input type="radio" name="correct_${i}" value="1" ${q.correct === 1 ? 'checked' : ''} onchange="updateActQuestion(${i}, 'correct', 1)" />
-                    <input type="text" value="${escapeHtml(q.options[1])}" oninput="updateActQuestion(${i}, 'opt1', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 2" required />
-                </div>
-                <div class="flex items-center gap-2">
-                    <input type="radio" name="correct_${i}" value="2" ${q.correct === 2 ? 'checked' : ''} onchange="updateActQuestion(${i}, 'correct', 2)" />
-                    <input type="text" value="${escapeHtml(q.options[2])}" oninput="updateActQuestion(${i}, 'opt2', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 3" required />
-                </div>
+            <input type="text" value="${escapeHtml(q.text)}" oninput="updateActQuestion(${i}, 'text', this.value)" class="w-full px-2 py-2 mb-2 border rounded outline-none text-base" placeholder="Текст вопроса" required />
+            <div class="grid grid-cols-1 gap-2">
+                ${[0, 1, 2].map(idx => `
+                    <div class="flex items-center gap-2">
+                        <input type="radio" name="correct_${i}" value="${idx}" ${q.correct === idx ? 'checked' : ''} onchange="updateActQuestion(${i}, 'correct', ${idx})" class="w-4 h-4" />
+                        <input type="text" value="${escapeHtml(q.options[idx])}" oninput="updateActQuestion(${i}, 'opt${idx}', this.value)" class="flex-1 px-2 py-2 border rounded outline-none text-base" placeholder="Вариант ${idx + 1}" required />
+                    </div>
+                `).join('')}
             </div>
         </div>
     `).join('');
 }
-
 
 function updateTeacherSemesterOptions(prefix) {
     const course = document.getElementById(prefix + 'Course')?.value;
@@ -1047,12 +1156,13 @@ function renderTeacherLectureItem(l) {
 
 function renderTeacherActivityItem(a) {
     const isVisible = Number(a.is_visible) === 1;
+    const deleted = Number(a.is_deleted) === 1;
     const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
     return `
-        <div class="flex items-center gap-3 py-2 px-3 rounded-lg ${!isVisible ? 'bg-sand-100 opacity-60' : 'bg-sand-50'} border border-sand-200 mb-2">
+        <div class="flex items-center gap-3 py-2 px-3 rounded-lg ${(!isVisible || deleted) ? 'bg-sand-100 opacity-60' : 'bg-sand-50'} border border-sand-200 mb-2">
             <i class="fas ${cfg.icon} ${cfg.text}"></i>
             <div class="flex-1 min-w-0">
-                <div class="font-medium text-sm text-ink truncate">${escapeHtml(a.title)}</div>
+                <div class="font-medium text-sm text-ink truncate">${escapeHtml(a.title)}${deleted ? ' <span class="text-blush-500 text-xs">(удалено)</span>' : ''}</div>
                 <div class="text-xs text-mute">${cfg.label} · ${a.xp || 10} XP${!isVisible ? ' · <span class="text-blush-500">скрыто</span>' : ''}</div>
             </div>
             <button onclick="toggleActivityVisibility(${a.id}, ${isVisible ? 0 : 1})" class="w-8 h-8 rounded-lg hover:bg-white flex items-center justify-center transition" title="${isVisible ? 'Скрыть' : 'Показать'}">
@@ -1086,7 +1196,7 @@ async function deleteLecture(id) {
 }
 
 async function deleteActivity(id) {
-    if (!confirm('Удалить активность?')) return;
+    if (!confirm('Скрыть/удалить активность? Опыт студентов сохранится.')) return;
     await api(`/api/teacher/activities/${id}`, { method: 'DELETE' });
     loadTeacherMaterials();
 }
@@ -1095,8 +1205,7 @@ async function deleteActivity(id) {
 function openEditLectureModal(id) {
     const lec = _allLectures.find(l => Number(l.id) === Number(id));
     if (!lec) return;
-    const existing = document.getElementById('editLectureModal');
-    if (existing) existing.remove();
+    document.getElementById('editLectureModal')?.remove();
     const modal = document.createElement('div');
     modal.id = 'editLectureModal';
     modal.innerHTML = `
@@ -1105,21 +1214,21 @@ function openEditLectureModal(id) {
                 <h2 class="text-xl font-bold mb-4">Редактировать лекцию</h2>
                 <form id="editLectureForm" class="space-y-3">
                     <div class="grid grid-cols-2 gap-2">
-                        <select id="editLecCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="updateTeacherSemesterOptions('editLec')">
+                        <select id="editLecCourse" class="w-full px-3 py-2 border rounded-lg outline-none text-base" required onchange="updateTeacherSemesterOptions('editLec')">
                             <option value="3">3 курс</option><option value="4">4 курс</option>
                         </select>
-                        <select id="editLecSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                        <select id="editLecSemester" class="w-full px-3 py-2 border rounded-lg outline-none text-base" required>
                             <option value="1">1 сем</option><option value="2">2 сем</option>
                         </select>
                     </div>
-                    <input type="text" id="editLecTitle" class="w-full px-3 py-2 border rounded-lg outline-none" required />
+                    <input type="text" id="editLecTitle" class="w-full px-3 py-2 border rounded-lg outline-none text-base" required />
                     <div class="space-y-1">
-                        <label class="text-sm text-mute">PDF из папки:</label>
-                        <select id="editLecFileName" class="w-full px-3 py-2 border rounded-lg outline-none">
+                        <label class="text-base text-mute">PDF из папки:</label>
+                        <select id="editLecFileName" class="w-full px-3 py-2 border rounded-lg outline-none text-base">
                             <option value="">-- Без файла --</option>
                         </select>
                     </div>
-                    <textarea id="editLecContent" class="w-full px-3 py-2 border rounded-lg outline-none" rows="4" placeholder="Текст"></textarea>
+                    <textarea id="editLecContent" class="w-full px-3 py-2 border rounded-lg outline-none text-base" rows="4" placeholder="Текст"></textarea>
                     <div class="flex gap-2 pt-2">
                         <button type="button" onclick="document.getElementById('editLectureModal').remove()" class="flex-1 py-2 bg-sand-100 rounded-lg hover:bg-sand-200">Отмена</button>
                         <button type="submit" class="flex-1 py-2 bg-peach-500 text-white rounded-lg hover:bg-peach-600">Сохранить</button>
@@ -1128,29 +1237,23 @@ function openEditLectureModal(id) {
             </div>
         </div>`;
     document.body.appendChild(modal);
-
     document.getElementById('editLecCourse').value = String(lec.course);
     updateTeacherSemesterOptions('editLec');
     document.getElementById('editLecSemester').value = String(lec.semester);
     document.getElementById('editLecTitle').value = lec.title;
     document.getElementById('editLecContent').value = lec.content || '';
-
     loadLectureFilesForSelect('editLecFileName', lec.file_name || '');
-
     document.getElementById('editLectureForm').addEventListener('submit', (e) => handleEditLecture(e, id));
 }
 
 function openEditActivityModal(id) {
     const act = _allActivities.find(a => Number(a.id) === Number(id));
     if (!act) return;
-    const existing = document.getElementById('editActivityModal');
-    if (existing) existing.remove();
-    
-    // Инициализируем массив вопросов для редактирования
+    document.getElementById('editActivityModal')?.remove();
     _editTempQuestions = act.questions ? act.questions.map(q => ({
-        text: q.question_text,
+        text: q.question_text || q.text,
         options: q.options,
-        correct: q.correct_option
+        correct: q.correct_option !== undefined ? q.correct_option : q.correct
     })) : [];
 
     const modal = document.createElement('div');
@@ -1161,31 +1264,31 @@ function openEditActivityModal(id) {
                 <h2 class="text-xl font-bold mb-4">Редактировать активность</h2>
                 <form id="editActivityForm" class="space-y-3">
                     <div class="grid grid-cols-2 gap-2">
-                        <select id="editActCourse" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="updateTeacherSemesterOptions('editAct')">
+                        <select id="editActCourse" class="w-full px-3 py-2 border rounded-lg outline-none text-base" required onchange="updateTeacherSemesterOptions('editAct')">
                             <option value="3">3 курс</option><option value="4">4 курс</option>
                         </select>
-                        <select id="editActSemester" class="w-full px-3 py-2 border rounded-lg outline-none" required>
+                        <select id="editActSemester" class="w-full px-3 py-2 border rounded-lg outline-none text-base" required>
                             <option value="1">1 сем</option><option value="2">2 сем</option>
                         </select>
                     </div>
-                    <select id="editActType" class="w-full px-3 py-2 border rounded-lg outline-none" required onchange="handleEditActTypeChange()">
+                    <select id="editActType" class="w-full px-3 py-2 border rounded-lg outline-none text-base" required onchange="handleEditActTypeChange()">
                         <option value="custom">Задача</option>
                         <option value="cipher">Шифр</option>
                         <option value="quiz">Квиз</option>
                         <option value="test">Тест</option>
                         <option value="game">Своя игра</option>
                     </select>
-                    <input type="text" id="editActTitle" class="w-full px-3 py-2 border rounded-lg outline-none" required />
-                    <textarea id="editActDesc" class="w-full px-3 py-2 border rounded-lg outline-none" rows="3"></textarea>
-                    
+                    <input type="text" id="editActTitle" class="w-full px-3 py-2 border rounded-lg outline-none text-base" required />
+                    <textarea id="editActDesc" class="w-full px-3 py-2 border rounded-lg outline-none text-base" rows="3"></textarea>
+
                     ${act.file_name ? `<div class="text-sm text-mute">Текущий файл: <span class="font-medium">${escapeHtml(act.file_name)}</span></div>` : ''}
-                    
+
                     <div class="space-y-1">
                         <div class="flex justify-between items-center">
-                            <label class="text-sm text-mute">Новый файл из папки tasks:</label>
+                            <label class="text-base text-mute">Новый файл из папки tasks:</label>
                             <button type="button" onclick="loadTaskFilesForSelect('editActServerFileName', '')" class="text-xs text-peach-600 hover:underline"><i class="fas fa-sync-alt"></i></button>
                         </div>
-                        <select id="editActServerFileName" class="w-full px-3 py-2 border rounded-lg outline-none">
+                        <select id="editActServerFileName" class="w-full px-3 py-2 border rounded-lg outline-none text-base">
                             <option value="">-- Не менять --</option>
                         </select>
                     </div>
@@ -1196,17 +1299,22 @@ function openEditActivityModal(id) {
                         <div class="text-xs text-mute" id="editActFileNameDisplay">${act.file_name ? 'Заменить файл с компьютера' : 'Прикрепить файл'}</div>
                     </div>
 
+                    <div id="editQuizTimeLimitContainer" class="hidden">
+                        <label class="text-base text-mute">Время на квиз (секунд):</label>
+                        <input type="number" id="editActTimeLimit" class="w-full px-3 py-2 border rounded-lg outline-none text-base" value="${act.time_limit || 300}" min="30" max="3600" />
+                    </div>
+
                     <div id="editActQuestionsContainer" class="hidden space-y-4 border-t border-sand-200 pt-3">
                         <div class="flex justify-between items-center">
-                            <label class="text-sm font-bold text-ink">Вопросы:</label>
+                            <label class="text-base font-bold text-ink">Вопросы:</label>
                             <button type="button" onclick="addEditActQuestion()" class="text-xs bg-lav-100 text-lav-700 px-2 py-1 rounded hover:bg-lav-200 transition"><i class="fas fa-plus"></i> Добавить</button>
                         </div>
                         <div id="editActQuestionsList" class="space-y-3"></div>
                     </div>
 
                     <div class="flex items-center gap-2">
-                        <label class="text-sm text-mute whitespace-nowrap">XP:</label>
-                        <input type="number" id="editActXp" class="w-full px-3 py-2 border rounded-lg outline-none" value="${act.xp || 10}" min="1" max="100" required />
+                        <label class="text-base text-mute whitespace-nowrap">XP:</label>
+                        <input type="number" id="editActXp" class="w-full px-3 py-2 border rounded-lg outline-none text-base" value="${act.xp || 10}" min="1" max="100" required />
                     </div>
                     <div class="flex gap-2 pt-2">
                         <button type="button" onclick="document.getElementById('editActivityModal').remove()" class="flex-1 py-2 bg-sand-100 rounded-lg hover:bg-sand-200">Отмена</button>
@@ -1223,25 +1331,18 @@ function openEditActivityModal(id) {
     document.getElementById('editActType').value = act.type;
     document.getElementById('editActTitle').value = act.title;
     document.getElementById('editActDesc').value = act.description || '';
-
     _editActFileData = null; _editActFileName = null; _editActFileType = null;
-    
-    handleEditActTypeChange(); // Покажет/скроет вопросы
-    renderEditQuestionsList();
 
+    handleEditActTypeChange();
+    renderEditQuestionsList();
+    loadTaskFilesForSelect('editActServerFileName', '');
     document.getElementById('editActivityForm').addEventListener('submit', (e) => handleEditActivity(e, id));
 }
 
 function handleEditActTypeChange() {
     const type = document.getElementById('editActType')?.value;
-    const qContainer = document.getElementById('editActQuestionsContainer');
-    if (qContainer) {
-        if (type === 'test' || type === 'quiz') {
-            qContainer.classList.remove('hidden');
-        } else {
-            qContainer.classList.add('hidden');
-        }
-    }
+    document.getElementById('editActQuestionsContainer')?.classList.toggle('hidden', !(type === 'test' || type === 'quiz'));
+    document.getElementById('editQuizTimeLimitContainer')?.classList.toggle('hidden', type !== 'quiz');
 }
 
 function addEditActQuestion() {
@@ -1259,33 +1360,25 @@ function updateEditActQuestion(index, field, value) {
     if (field === 'opt2') _editTempQuestions[index].options[2] = value;
     if (field === 'correct') _editTempQuestions[index].correct = Number(value);
 }
-
 function renderEditQuestionsList() {
     const list = document.getElementById('editActQuestionsList');
     if (!list) return;
     list.innerHTML = _editTempQuestions.map((q, i) => `
         <div class="bg-sand-50 p-3 rounded-lg border border-sand-200 relative">
             <button type="button" onclick="removeEditActQuestion(${i})" class="absolute top-2 right-2 text-blush-400 hover:text-blush-600"><i class="fas fa-times"></i></button>
-            <input type="text" value="${escapeHtml(q.text)}" oninput="updateEditActQuestion(${i}, 'text', this.value)" class="w-full px-2 py-1 mb-2 border rounded outline-none text-sm" placeholder="Текст вопроса" required />
-            <div class="grid grid-cols-1 gap-1">
-                <div class="flex items-center gap-2">
-                    <input type="radio" name="edit_correct_${i}" value="0" ${q.correct === 0 ? 'checked' : ''} onchange="updateEditActQuestion(${i}, 'correct', 0)" />
-                    <input type="text" value="${escapeHtml(q.options[0])}" oninput="updateEditActQuestion(${i}, 'opt0', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 1" required />
-                </div>
-                <div class="flex items-center gap-2">
-                    <input type="radio" name="edit_correct_${i}" value="1" ${q.correct === 1 ? 'checked' : ''} onchange="updateEditActQuestion(${i}, 'correct', 1)" />
-                    <input type="text" value="${escapeHtml(q.options[1])}" oninput="updateEditActQuestion(${i}, 'opt1', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 2" required />
-                </div>
-                <div class="flex items-center gap-2">
-                    <input type="radio" name="edit_correct_${i}" value="2" ${q.correct === 2 ? 'checked' : ''} onchange="updateEditActQuestion(${i}, 'correct', 2)" />
-                    <input type="text" value="${escapeHtml(q.options[2])}" oninput="updateEditActQuestion(${i}, 'opt2', this.value)" class="flex-1 px-2 py-1 border rounded outline-none text-sm" placeholder="Вариант 3" required />
-                </div>
+            <input type="text" value="${escapeHtml(q.text)}" oninput="updateEditActQuestion(${i}, 'text', this.value)" class="w-full px-2 py-2 mb-2 border rounded outline-none text-base" placeholder="Текст вопроса" required />
+            <div class="grid grid-cols-1 gap-2">
+                ${[0, 1, 2].map(idx => `
+                    <div class="flex items-center gap-2">
+                        <input type="radio" name="edit_correct_${i}" value="${idx}" ${q.correct === idx ? 'checked' : ''} onchange="updateEditActQuestion(${i}, 'correct', ${idx})" class="w-4 h-4" />
+                        <input type="text" value="${escapeHtml(q.options[idx])}" oninput="updateEditActQuestion(${i}, 'opt${idx}', this.value)" class="flex-1 px-2 py-2 border rounded outline-none text-base" placeholder="Вариант ${idx + 1}" required />
+                    </div>
+                `).join('')}
             </div>
         </div>
     `).join('');
 }
 
-// ===== Загрузка файлов для селектов =====
 async function loadLectureFilesForSelect(selectId, currentValue) {
     const { ok, data } = await api('/api/teacher/lectures/files');
     const select = document.getElementById(selectId);
@@ -1350,11 +1443,11 @@ async function handleEditActivity(e, id) {
     const description = document.getElementById('editActDesc').value.trim();
     const xp = Number(document.getElementById('editActXp').value) || 10;
     const serverFileName = document.getElementById('editActServerFileName').value;
+    const time_limit = type === 'quiz' ? (Number(document.getElementById('editActTimeLimit').value) || 300) : null;
 
     if (!title) { alert('Введите название'); return; }
 
-    const body = { course, semester, type, title, description, xp };
-    
+    const body = { course, semester, type, title, description, xp, time_limit };
     if (serverFileName) {
         body.serverFileName = serverFileName;
     } else if (_editActFileData) {
@@ -1362,7 +1455,6 @@ async function handleEditActivity(e, id) {
         body.fileName = _editActFileName;
         body.fileType = _editActFileType;
     }
-
     if (type === 'test' || type === 'quiz') {
         body.questions = _editTempQuestions;
     }
@@ -1372,6 +1464,55 @@ async function handleEditActivity(e, id) {
     document.getElementById('editActivityModal').remove();
     _editActFileData = null; _editActFileName = null; _editActFileType = null;
     loadTeacherMaterials();
+}
+
+// ============ ПРОВЕРКА РАБОТ (ПРЕПОДАВАТЕЛЬ) ============
+function renderTeacherSubmissions() {
+    return `
+        <div class="w-full px-4 lg:px-6 xl:px-8 2xl:px-10 py-8 fade-in">
+            <div class="flex items-center gap-3 mb-6">
+                <button onclick="navigate('teacher')" class="w-9 h-9 rounded-xl bg-sand-100 hover:bg-sand-200 flex items-center justify-center transition"><i class="fas fa-arrow-left text-ink"></i></button>
+                <h1 class="text-3xl font-bold text-ink">Проверка работ</h1>
+            </div>
+            <div id="submissionsList" class="space-y-4"><p class="text-mute">Загрузка...</p></div>
+        </div>`;
+}
+
+async function loadTeacherSubmissions() {
+    const { ok, data } = await api('/api/teacher/submissions');
+    const c = document.getElementById('submissionsList');
+    if (!c) return;
+    if (!ok || !data.submissions || !data.submissions.length) {
+        c.innerHTML = '<div class="cyber-card p-8 text-center"><p class="text-mute">Работ пока нет</p></div>';
+        return;
+    }
+    c.innerHTML = data.submissions.map(s => `
+        <div class="cyber-card p-4 flex flex-col gap-3">
+            <div class="flex justify-between items-start flex-wrap gap-2">
+                <div>
+                    <div class="font-bold text-ink text-lg">${escapeHtml(s.username)}</div>
+                    <div class="text-sm text-mute">${escapeHtml(s.title)} · ${s.course}.${s.semester}</div>
+                    <div class="text-xs text-mute">Сдано: ${escapeHtml(formatDate(s.completed_at))}</div>
+                </div>
+                <div class="flex items-center gap-2">
+                    ${s.checked
+                        ? `<span class="text-xs bg-lav-100 text-lav-700 px-3 py-1.5 rounded-full">Проверено</span>`
+                        : `<button onclick="checkSubmission(${s.student_id}, ${s.activity_id})" class="px-3 py-1.5 bg-peach-500 text-white text-sm rounded-lg hover:bg-peach-600">Отметить проверенным</button>`}
+                </div>
+            </div>
+            ${s.photos && s.photos.length
+                ? `<div class="flex flex-wrap gap-2">${s.photos.map(p => `<img src="data:image/jpeg;base64,${p.photo_data}" class="w-24 h-24 object-cover rounded-lg border border-sand-200 cursor-pointer" onclick="window.open(this.src, '_blank')" />`).join('')}</div>`
+                : '<div class="text-sm text-mute">Фото не прикреплены</div>'}
+        </div>
+    `).join('');
+}
+
+async function checkSubmission(studentId, activityId) {
+    const { ok } = await api('/api/teacher/completions/check', {
+        method: 'PATCH',
+        body: JSON.stringify({ studentId, activityId })
+    });
+    if (ok) loadTeacherSubmissions();
 }
 
 // ============ ОБРАБОТЧИКИ ФОРМ ============
@@ -1464,16 +1605,16 @@ async function handleAddActivity(e) {
     e.preventDefault();
     const groups = Array.from(document.querySelectorAll('.act-group-cb:checked')).map(cb => cb.value);
     const type = document.getElementById('actType').value;
-    const title = document.getElementById('actTitle').value;
-    const description = document.getElementById('actDesc').value;
+    const title = document.getElementById('actTitle').value.trim();
+    const description = document.getElementById('actDesc').value.trim();
     const xp = Number(document.getElementById('actXp').value) || 10;
     const serverFileName = document.getElementById('actServerFileName').value;
+    const time_limit = type === 'quiz' ? (Number(document.getElementById('actTimeLimit')?.value) || 300) : null;
 
     if (!groups.length) { alert('Выберите хотя бы одну группу'); return; }
     if (!title) { alert('Введите название'); return; }
 
-    const body = { groups, type, title, description, xp };
-    
+    const body = { groups, type, title, description, xp, time_limit };
     if (serverFileName) {
         body.serverFileName = serverFileName;
     } else {
@@ -1481,9 +1622,8 @@ async function handleAddActivity(e) {
         body.fileName = _selectedFileName;
         body.fileType = _selectedFileType;
     }
-
     if (type === 'test' || type === 'quiz') {
-        if (_tempQuestions.length === 0) { alert('Добавьте хотя бы один вопрос'); return; }
+        if (!_tempQuestions.length) { alert('Добавьте хотя бы один вопрос'); return; }
         body.questions = _tempQuestions;
     }
 
@@ -1500,7 +1640,6 @@ async function handleAddActivity(e) {
     loadTeacherMaterials();
 }
 
-// ===== Обработчик выбора файла (для добавления) =====
 function handleFileSelect(input) {
     const file = input.files[0];
     const display = document.getElementById('fileNameDisplay');
@@ -1525,16 +1664,17 @@ function switchLoginRole(role) { state.loginRole = role; renderApp(); }
 
 function logout() {
     fetch('/api/logout', { method: 'POST' });
-    state = { 
-        currentPage: 'login', studentFilterGroup: 'all', loginRole: 'student', 
-        isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null, 
-        experience: 0, activityId: null, activityFilter: 'all' 
+    state = {
+        currentPage: 'login', studentFilterGroup: 'all', loginRole: 'student',
+        isAuthenticated: false, role: null, currentUser: null, userId: null, userMeta: null,
+        experience: 0, activityId: null, activityFilter: 'all'
     };
     _allActivities = [];
     _allLectures = [];
     _selectedFileData = null; _selectedFileName = null; _selectedFileType = null;
     _editActFileData = null; _editActFileName = null; _editActFileType = null;
     _tempQuestions = []; _editTempQuestions = [];
+    if (quizTimerInterval) { clearInterval(quizTimerInterval); quizTimerInterval = null; }
     closeLectureModal();
     navigate('login');
 }
@@ -1543,7 +1683,7 @@ function logout() {
 function navigate(page, opts = {}) {
     if (state.isAuthenticated) {
         if (state.role === 'student' && !['profile', 'materials', 'activity', 'leaderboard'].includes(page)) page = 'materials';
-        if (state.role === 'teacher' && !['teacher', 'teacher-students', 'teacher-materials'].includes(page)) page = 'teacher';
+        if (state.role === 'teacher' && !['teacher', 'teacher-students', 'teacher-materials', 'teacher-submissions'].includes(page)) page = 'teacher';
     } else {
         if (!['login', 'register'].includes(page)) page = 'login';
     }
@@ -1566,11 +1706,11 @@ function renderApp() {
         case 'teacher': content = renderTeacherHome(); break;
         case 'teacher-students': content = renderTeacherStudents(); break;
         case 'teacher-materials': content = renderTeacherMaterials(); break;
+        case 'teacher-submissions': content = renderTeacherSubmissions(); break;
         default: content = renderLoginPage();
     }
     app.innerHTML = renderHeader() + content;
 
-    // Обработчики форм
     if (document.getElementById('loginForm')) document.getElementById('loginForm').addEventListener('submit', handleLogin);
     if (document.getElementById('registerForm')) {
         document.getElementById('registerForm').addEventListener('submit', handleRegister);
@@ -1581,7 +1721,6 @@ function renderApp() {
     if (document.getElementById('addLectureForm')) document.getElementById('addLectureForm').addEventListener('submit', handleAddLecture);
     if (document.getElementById('addActivityForm')) document.getElementById('addActivityForm').addEventListener('submit', handleAddActivity);
 
-    // Загрузки страниц
     if (state.currentPage === 'teacher' && state.isAuthenticated) {
         loadTeacherHomeStats();
     }
@@ -1596,6 +1735,9 @@ function renderApp() {
         loadLectureFilesForSelect('lecFileName', '');
         loadTaskFilesForSelect('actServerFileName', '');
         handleActTypeChange();
+    }
+    if (state.currentPage === 'teacher-submissions' && state.isAuthenticated) {
+        loadTeacherSubmissions();
     }
     if (state.currentPage === 'materials') loadMaterials();
     if (state.currentPage === 'activity') loadActivity();

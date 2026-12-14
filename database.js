@@ -51,19 +51,30 @@ async function initDb() {
             description TEXT,
             xp INTEGER DEFAULT 10,
             is_visible INTEGER DEFAULT 1,
+            is_deleted INTEGER DEFAULT 0,
+            time_limit INTEGER,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `, args: [] });
 
-    // НОВАЯ ТАБЛИЦА: Вопросы для тестов и квизов
     await db.execute({ sql: `
         CREATE TABLE IF NOT EXISTS activity_questions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             activity_id INTEGER NOT NULL,
             question_text TEXT NOT NULL,
             options_json TEXT NOT NULL,
-            correct_option INTEGER NOT NULL,
-            FOREIGN KEY (activity_id) REFERENCES activities(id) ON DELETE CASCADE
+            correct_option INTEGER NOT NULL
+        )
+    `, args: [] });
+
+    await db.execute({ sql: `
+        CREATE TABLE IF NOT EXISTS task_photos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id INTEGER NOT NULL,
+            activity_id INTEGER NOT NULL,
+            photo_data TEXT NOT NULL,
+            photo_name TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `, args: [] });
 
@@ -72,47 +83,52 @@ async function initDb() {
             student_id INTEGER NOT NULL,
             activity_id INTEGER NOT NULL,
             completed_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            earned_xp INTEGER DEFAULT 0,
+            checked INTEGER DEFAULT 0,
             PRIMARY KEY (student_id, activity_id)
         )
     `, args: [] });
 
     // ===== МИГРАЦИИ =====
-
     const { rows: actCols } = await db.execute({ sql: 'PRAGMA table_info(activities)', args: [] });
-    if (!actCols.some(c => String(c.name).toLowerCase() === 'xp')) {
-        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN xp INTEGER DEFAULT 10', args: [] });
-    }
-    if (!actCols.some(c => String(c.name).toLowerCase() === 'file_data')) {
-        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN file_data TEXT', args: [] });
-        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN file_name TEXT', args: [] });
-        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN file_type TEXT', args: [] });
-    }
+    const addAct = async (col, def) => {
+        if (!actCols.some(c => String(c.name).toLowerCase() === col)) {
+            await db.execute({ sql: `ALTER TABLE activities ADD COLUMN ${col} ${def}`, args: [] });
+        }
+    };
+    await addAct('xp', 'INTEGER DEFAULT 10');
+    await addAct('file_data', 'TEXT');
+    await addAct('file_name', 'TEXT');
+    await addAct('file_type', 'TEXT');
+    await addAct('is_visible', 'INTEGER DEFAULT 1');
+    await addAct('is_deleted', 'INTEGER DEFAULT 0');
+    await addAct('time_limit', 'INTEGER');
 
     const { rows: lecCols } = await db.execute({ sql: 'PRAGMA table_info(lectures)', args: [] });
     if (!lecCols.some(c => String(c.name).toLowerCase() === 'file_name')) {
         await db.execute({ sql: 'ALTER TABLE lectures ADD COLUMN file_name TEXT', args: [] });
         await db.execute({ sql: 'ALTER TABLE lectures ADD COLUMN file_type TEXT', args: [] });
     }
-
     if (!lecCols.some(c => String(c.name).toLowerCase() === 'is_visible')) {
         await db.execute({ sql: 'ALTER TABLE lectures ADD COLUMN is_visible INTEGER DEFAULT 1', args: [] });
     }
-    if (!actCols.some(c => String(c.name).toLowerCase() === 'is_visible')) {
-        await db.execute({ sql: 'ALTER TABLE activities ADD COLUMN is_visible INTEGER DEFAULT 1', args: [] });
+
+    const { rows: compCols } = await db.execute({ sql: 'PRAGMA table_info(completions)', args: [] });
+    if (!compCols.some(c => String(c.name).toLowerCase() === 'earned_xp')) {
+        await db.execute({ sql: 'ALTER TABLE completions ADD COLUMN earned_xp INTEGER DEFAULT 0', args: [] });
+        await db.execute({ sql: `
+            UPDATE completions SET earned_xp = COALESCE((SELECT xp FROM activities WHERE id = completions.activity_id), 0)
+            WHERE earned_xp = 0
+        `, args: [] });
+    }
+    if (!compCols.some(c => String(c.name).toLowerCase() === 'checked')) {
+        await db.execute({ sql: 'ALTER TABLE completions ADD COLUMN checked INTEGER DEFAULT 0', args: [] });
     }
 
-    // Индексы
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires)`, args: [] });
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_students_group ON students(group_label)`, args: [] });
     await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_questions_activity ON activity_questions(activity_id)`, args: [] });
-
-    // Проверка наличия role в sessions
-    const { rows } = await db.execute({ sql: 'PRAGMA table_info(sessions)', args: [] });
-    const hasRole = rows.some(c => String(c.name).toLowerCase() === 'role');
-    if (!hasRole) {
-        await db.execute({ sql: 'DROP TABLE sessions', args: [] });
-        await db.execute({ sql: `CREATE TABLE sessions (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, role TEXT NOT NULL, expires INTEGER NOT NULL)`, args: [] });
-    }
+    await db.execute({ sql: `CREATE INDEX IF NOT EXISTS idx_photos_student_activity ON task_photos(student_id, activity_id)`, args: [] });
 }
 
 const ready = initDb();
