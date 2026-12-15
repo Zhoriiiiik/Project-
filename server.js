@@ -519,18 +519,33 @@ app.delete('/api/teacher/students/:id', requireTeacher, async (req, res) => {
     res.json({ message: 'OK' });
 });
 
+// 🔧 FIX: cleanup — не удаляем всех без явного DELETE_ALL
 app.post(
     '/api/teacher/students/cleanup',
     requireTeacher,
     async (req, res) => {
         const { group, confirm } = req.body || {};
 
-        if (confirm !== 'DELETE') {
+        if (confirm !== 'DELETE' && confirm !== 'DELETE_ALL') {
             return res.status(400).json({ message: 'Нужно подтверждение' });
+        }
+
+        // Без группы можно удалить всех только с confirm === 'DELETE_ALL'
+        if (!group && confirm !== 'DELETE_ALL') {
+            return res.status(400).json({
+                message:
+                    'Укажите группу или confirm: DELETE_ALL для удаления всех'
+            });
         }
 
         if (group) {
             const [c, s] = String(group).split('-').map(Number);
+
+            if (![3, 4].includes(c) || ![1, 2].includes(s)) {
+                return res
+                    .status(400)
+                    .json({ message: 'Неверная группа' });
+            }
 
             // Скрываем практические задания (активности),
             // лекции остаются видимыми
@@ -877,32 +892,43 @@ app.get(
                 return rest;
             });
         } else if (req.userRole === 'teacher') {
+            // 🔧 FIX: одна битая активность (с невалидным options_json)
+            // больше не роняет весь список активностей
             for (const a of result) {
                 if (a.type === 'test' || a.type === 'quiz') {
-                    const { rows: qRows } = await db.execute({
-                        sql: `
-                            SELECT
-                                id,
-                                question_text,
-                                options_json,
-                                correct_option,
-                                question_type,
-                                correct_text
-                            FROM activity_questions
-                            WHERE activity_id = ?
-                            ORDER BY id ASC
-                        `,
-                        args: [a.id]
-                    });
+                    try {
+                        const { rows: qRows } = await db.execute({
+                            sql: `
+                                SELECT
+                                    id,
+                                    question_text,
+                                    options_json,
+                                    correct_option,
+                                    question_type,
+                                    correct_text
+                                FROM activity_questions
+                                WHERE activity_id = ?
+                                ORDER BY id ASC
+                            `,
+                            args: [a.id]
+                        });
 
-                    a.questions = qRows.map(q => ({
-                        id: q.id,
-                        question_text: q.question_text,
-                        options: JSON.parse(q.options_json || '[]'),
-                        correct_option: q.correct_option,
-                        question_type: q.question_type || 'choice',
-                        correct_text: q.correct_text || ''
-                    }));
+                        a.questions = qRows.map(q => ({
+                            id: q.id,
+                            question_text: q.question_text,
+                            options: JSON.parse(q.options_json || '[]'),
+                            correct_option: q.correct_option,
+                            question_type: q.question_type || 'choice',
+                            correct_text: q.correct_text || ''
+                        }));
+                    } catch (err) {
+                        console.error(
+                            'Ошибка загрузки вопросов для активности',
+                            a.id,
+                            err
+                        );
+                        a.questions = [];
+                    }
                 }
             }
         }
@@ -1494,6 +1520,10 @@ app.patch(
 // Мягкое удаление активности (опыт сохраняется)
 app.delete('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
+
+    if (!id) {
+        return res.status(400).json({ message: 'Неверный ID' });
+    }
 
     await db.execute({
         sql: 'UPDATE activities SET is_deleted = 1, is_visible = 0 WHERE id = ?',

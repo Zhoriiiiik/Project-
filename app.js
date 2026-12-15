@@ -98,10 +98,7 @@ function getFileIcon(fileName) {
     if (['zip', 'rar', '7z', 'tar'].includes(ext)) {
         return { icon: 'fa-file-archive', color: 'text-sand-500', bg: 'bg-sand-100' };
     }
-    if (['py'].includes(ext)) {
-        return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
-    }
-    if (['js', 'ts'].includes(ext)) {
+    if (['py', 'js', 'ts'].includes(ext)) {
         return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
     }
     if (['html', 'css', 'json'].includes(ext)) {
@@ -164,14 +161,15 @@ function skeletonCards(count = 4, aspect = 'aspect-square') {
     `).join('');
 }
 
-function emptyState(icon, title, text) {
+function emptyState(icon, title, text, ctaHtml = '') {
     return `
-        <div class="empty-state" style="grid-column: 1 / -1;">
+        <div class="empty-state">
             <div class="empty-state-icon">
                 <i class="fas ${icon}"></i>
             </div>
             <div class="empty-state-title">${title}</div>
             <div class="empty-state-text">${text}</div>
+            ${ctaHtml ? `<div class="mt-4">${ctaHtml}</div>` : ''}
         </div>
     `;
 }
@@ -206,70 +204,63 @@ function renderHeader() {
     const isTeacher = state.role === 'teacher';
     const homePage = isTeacher ? 'teacher-materials' : 'materials';
 
+    const navTeacher = [
+        { page: 'teacher-students', icon: 'fa-users', label: 'Студенты' },
+        { page: 'teacher-materials', icon: 'fa-book', label: 'Материалы' },
+        { page: 'teacher-submissions', icon: 'fa-camera', label: 'Проверка' },
+        { page: 'teacher', icon: 'fa-user-circle', label: 'Кабинет' }
+    ];
+
+    const navStudent = [
+        { page: 'materials', icon: 'fa-book-open', label: 'Материалы', match: ['materials', 'activity'] },
+        { page: 'leaderboard', icon: 'fa-trophy', label: 'Рейтинг' },
+        { page: 'profile', icon: 'fa-user', label: 'Профиль' }
+    ];
+
+    const nav = isTeacher ? navTeacher : navStudent;
+
+    const navHtml = nav.map(item => {
+        const active =
+            state.currentPage === item.page ||
+            (item.match && item.match.includes(state.currentPage));
+        return `
+            <button onclick="navigate('${item.page}')"
+                    class="segmented-item ${active ? 'active' : ''}">
+                <i class="fas ${item.icon}"></i>
+                <span class="hidden sm:inline">${item.label}</span>
+            </button>
+        `;
+    }).join('');
+
     return `
-        <header class="sticky top-0 z-50 bg-white/85 backdrop-blur-xl border-b border-sand-200">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+        <header class="sticky top-0 z-50 glass">
+            <div style="max-width: var(--maxw); margin: 0 auto; padding: 12px var(--gutter);">
                 <div class="flex items-center justify-between gap-4">
-                    <button onclick="navigate('${homePage}')" class="flex items-center gap-3 group">
-                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-peach-400 to-peach-600 flex items-center justify-center shadow-lg shadow-peach-200 group-hover:scale-105 transition-transform">
-                            <i class="fas fa-shield-alt text-white"></i>
+                    <button onclick="navigate('${homePage}')"
+                            class="flex items-center gap-3 group"
+                            style="background:transparent; border:none; cursor:pointer;">
+                        <div class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                             style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); box-shadow: 0 8px 20px -6px rgba(219,39,119,.5);">
+                            <i class="fas fa-shield-halved text-white"></i>
                         </div>
                         <div class="text-left hidden sm:block">
-                            <div class="font-extrabold text-ink leading-tight text-lg">
-                                Crypto<span class="text-peach-500">Lab</span>
+                            <div class="font-extrabold leading-tight" style="font-size: 1.1rem; color: var(--ink);">
+                                Crypto<span style="color: var(--rose-500);">Lab</span>
                             </div>
-                            <div class="text-[10px] uppercase tracking-wider text-mute font-semibold">
+                            <div class="text-[10px] uppercase tracking-wider font-semibold" style="color: var(--mute);">
                                 ${isTeacher ? 'Преподаватель' : 'Студент'}
                             </div>
                         </div>
                     </button>
 
-                    ${isTeacher ? `
-                    <div class="flex items-center gap-2">
-                        <div class="segmented flex-wrap" style="display:none;" id="teacherNavDesktop"></div>
-                        <div class="segmented flex-wrap">
-                            <button onclick="navigate('teacher-students')"
-                                    class="segmented-item ${state.currentPage === 'teacher-students' ? 'active' : ''}">
-                                <i class="fas fa-users"></i><span class="hidden sm:inline">Студенты</span>
-                            </button>
-                            <button onclick="navigate('teacher-materials')"
-                                    class="segmented-item ${state.currentPage === 'teacher-materials' ? 'active' : ''}">
-                                <i class="fas fa-book"></i><span class="hidden sm:inline">Материалы</span>
-                            </button>
-                            <button onclick="navigate('teacher-submissions')"
-                                    class="segmented-item ${state.currentPage === 'teacher-submissions' ? 'active' : ''}">
-                                <i class="fas fa-camera"></i><span class="hidden sm:inline">Проверка</span>
-                            </button>
-                            <button onclick="navigate('teacher')"
-                                    class="segmented-item ${state.currentPage === 'teacher' ? 'active' : ''}">
-                                <i class="fas fa-user-circle"></i><span class="hidden sm:inline">Кабинет</span>
-                            </button>
-                        </div>
-                        <button onclick="logout()" class="btn-icon" title="Выйти">
-                            <i class="fas fa-sign-out-alt"></i>
-                        </button>
-                    </div>
-                    ` : `
                     <div class="flex items-center gap-2 sm:gap-3">
                         <div class="segmented">
-                            <button onclick="navigate('materials')"
-                                    class="segmented-item ${state.currentPage === 'materials' || state.currentPage === 'activity' ? 'active' : ''}">
-                                <i class="fas fa-book-open"></i><span class="hidden sm:inline">Материалы</span>
-                            </button>
-                            <button onclick="navigate('leaderboard')"
-                                    class="segmented-item ${state.currentPage === 'leaderboard' ? 'active' : ''}">
-                                <i class="fas fa-trophy"></i><span class="hidden sm:inline">Рейтинг</span>
-                            </button>
-                            <button onclick="navigate('profile')"
-                                    class="segmented-item ${state.currentPage === 'profile' ? 'active' : ''}">
-                                <i class="fas fa-user"></i><span class="hidden sm:inline">Профиль</span>
-                            </button>
+                            ${navHtml}
                         </div>
                         <button onclick="logout()" class="btn-icon" title="Выйти">
                             <i class="fas fa-sign-out-alt"></i>
                         </button>
                     </div>
-                    `}
                 </div>
             </div>
         </header>
@@ -281,18 +272,21 @@ function renderLoginPage() {
     const isStudent = state.loginRole === 'student';
 
     return `
-        <div class="min-h-screen flex items-center justify-center p-4 relative">
-            <div class="absolute top-10 left-10 w-72 h-72 bg-peach-200 rounded-full blur-3xl opacity-40 pointer-events-none"></div>
-            <div class="absolute bottom-10 right-10 w-96 h-96 bg-lav-200 rounded-full blur-3xl opacity-30 pointer-events-none"></div>
-
+        <div class="min-h-screen flex items-center justify-center p-4 relative"
+             style="background:
+                 radial-gradient(700px 400px at 15% 15%, rgba(252, 231, 243, 0.7), transparent 60%),
+                 radial-gradient(700px 400px at 85% 85%, rgba(243, 232, 255, 0.55), transparent 60%),
+                 var(--cream-50);
+             ">
             <div class="relative w-full max-w-md z-10 fade-in">
-                <div class="card p-8">
-                    <div class="text-center mb-6">
-                        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-peach-400 to-peach-600 rounded-2xl mb-4 mx-auto shadow-lg shadow-peach-200">
-                            <i class="fas fa-shield-alt text-white text-2xl"></i>
+                <div class="panel p-8">
+                    <div class="text-center mb-8">
+                        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 mx-auto"
+                             style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); box-shadow: 0 12px 28px -8px rgba(219,39,119,.5);">
+                            <i class="fas fa-shield-halved text-white text-2xl"></i>
                         </div>
-                        <h1 class="mb-1">Вход</h1>
-                        <p class="text-mute text-sm">CryptoLab Platform</p>
+                        <h1 style="margin-bottom: 4px;">Вход в систему</h1>
+                        <p class="text-mute text-sm">CryptoLab — учебная платформа</p>
                     </div>
 
                     <div class="segmented w-full mb-6" style="display:flex;">
@@ -309,41 +303,40 @@ function renderLoginPage() {
                     </div>
 
                     <form id="loginForm" class="space-y-4">
-                        <div id="loginError" class="hidden p-3 rounded-lg text-sm"
+                        <div id="loginError"
+                             class="hidden p-3 rounded-xl text-sm"
                              style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
                         </div>
 
                         <div class="form-group mb-0">
                             <label class="form-label">Имя пользователя</label>
-                            <div class="relative">
-                                <input type="text" id="loginUsername"
-                                       class="form-input pl-10"
-                                       placeholder="username" required />
-                                <i class="fas fa-user absolute left-3.5 top-3 text-mute"></i>
-                            </div>
+                            <input type="text" id="loginUsername"
+                                   class="form-input"
+                                   placeholder="username"
+                                   autocomplete="username" required />
                         </div>
 
                         <div class="form-group mb-0">
                             <label class="form-label">Пароль</label>
-                            <div class="relative">
-                                <input type="password" id="loginPassword"
-                                       class="form-input pl-10"
-                                       placeholder="••••••••" required />
-                                <i class="fas fa-lock absolute left-3.5 top-3 text-mute"></i>
-                            </div>
+                            <input type="password" id="loginPassword"
+                                   class="form-input"
+                                   placeholder="••••••••"
+                                   autocomplete="current-password" required />
                         </div>
 
                         <button type="submit" class="btn btn-primary btn-lg btn-block">
+                            <i class="fas fa-sign-in-alt"></i>
                             Войти
                         </button>
 
                         ${isStudent ? `
-                        <div class="text-center pt-3 border-t" style="border-color:var(--line);">
+                        <div class="text-center pt-4" style="border-top:1px solid var(--line);">
                             <p class="text-mute text-sm">
                                 Нет аккаунта?
-                                <a href="#" onclick="navigate('register')"
-                                   class="font-semibold" style="color:var(--rose-500);">
-                                    Создать
+                                <a href="#" onclick="event.preventDefault(); navigate('register')"
+                                   class="font-semibold"
+                                   style="color:var(--rose-500); text-decoration:none;">
+                                    Создать аккаунт
                                 </a>
                             </p>
                         </div>
@@ -358,21 +351,26 @@ function renderLoginPage() {
 // ============ РЕГИСТРАЦИЯ ============
 function renderRegisterPage() {
     return `
-        <div class="min-h-screen flex items-center justify-center p-4 relative">
-            <div class="absolute top-10 right-10 w-72 h-72 bg-lav-200 rounded-full blur-3xl opacity-40 pointer-events-none"></div>
-
+        <div class="min-h-screen flex items-center justify-center p-4 relative"
+             style="background:
+                 radial-gradient(700px 400px at 15% 15%, rgba(243, 232, 255, 0.7), transparent 60%),
+                 radial-gradient(700px 400px at 85% 85%, rgba(252, 231, 243, 0.55), transparent 60%),
+                 var(--cream-50);
+             ">
             <div class="relative w-full max-w-md z-10 fade-in">
-                <div class="card p-8">
-                    <div class="text-center mb-6">
-                        <div class="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-lav-400 to-lav-600 rounded-2xl mb-4 mx-auto shadow-lg shadow-lav-200">
+                <div class="panel p-8">
+                    <div class="text-center mb-8">
+                        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 mx-auto"
+                             style="background: linear-gradient(135deg, var(--lav-400), var(--lav-600)); box-shadow: 0 12px 28px -8px rgba(168,85,247,.5);">
                             <i class="fas fa-user-plus text-white text-2xl"></i>
                         </div>
-                        <h1 class="mb-1">Регистрация</h1>
-                        <p class="text-mute text-sm">Присоединяйся к группе</p>
+                        <h1 style="margin-bottom: 4px;">Регистрация</h1>
+                        <p class="text-mute text-sm">Создайте аккаунт студента</p>
                     </div>
 
                     <form id="registerForm" class="space-y-4">
-                        <div id="registerError" class="hidden p-3 rounded-lg text-sm"
+                        <div id="registerError"
+                             class="hidden p-3 rounded-xl text-sm"
                              style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
                         </div>
 
@@ -380,7 +378,8 @@ function renderRegisterPage() {
                             <label class="form-label">Имя пользователя</label>
                             <input type="text" id="registerUsername"
                                    class="form-input"
-                                   placeholder="username" required />
+                                   placeholder="username"
+                                   autocomplete="username" required />
                         </div>
 
                         <div class="grid grid-cols-2 gap-3">
@@ -404,25 +403,29 @@ function renderRegisterPage() {
                             <label class="form-label">Пароль</label>
                             <input type="password" id="registerPassword"
                                    class="form-input"
-                                   placeholder="минимум 6 символов" required />
+                                   placeholder="минимум 6 символов"
+                                   autocomplete="new-password" required />
                         </div>
 
                         <div class="form-group mb-0">
-                            <label class="form-label">Подтверждение</label>
+                            <label class="form-label">Подтверждение пароля</label>
                             <input type="password" id="registerConfirmPassword"
                                    class="form-input"
-                                   placeholder="повтори пароль" required />
+                                   placeholder="повтори пароль"
+                                   autocomplete="new-password" required />
                         </div>
 
                         <button type="submit" class="btn btn-primary btn-lg btn-block">
+                            <i class="fas fa-user-plus"></i>
                             Создать аккаунт
                         </button>
 
-                        <div class="text-center pt-3 border-t" style="border-color:var(--line);">
+                        <div class="text-center pt-4" style="border-top:1px solid var(--line);">
                             <p class="text-mute text-sm">
                                 Есть аккаунт?
-                                <a href="#" onclick="navigate('login')"
-                                   class="font-semibold" style="color:var(--rose-500);">
+                                <a href="#" onclick="event.preventDefault(); navigate('login')"
+                                   class="font-semibold"
+                                   style="color:var(--rose-500); text-decoration:none;">
                                     Войти
                                 </a>
                             </p>
@@ -440,7 +443,7 @@ function renderProfilePage() {
     const progress = Math.min(100, (state.experience / 500) * 100);
 
     return `
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
+        <div class="page-wrap fade-in">
             <div class="page-header">
                 <div class="page-header-icon">
                     <i class="fas fa-user"></i>
@@ -451,75 +454,87 @@ function renderProfilePage() {
                 </div>
             </div>
 
-            <div class="grid md:grid-cols-2 gap-6">
-                <div class="card">
-                    <div class="card-body">
-                        <div class="flex items-center gap-4 mb-6">
-                            <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-peach-400 to-peach-600 flex items-center justify-center shadow-lg shadow-peach-200">
-                                <i class="fas fa-user text-white text-2xl"></i>
+            <div class="grid md:grid-cols-5 gap-6">
+                <div class="md:col-span-3">
+                    <div class="panel">
+                        <div class="panel-body">
+                            <div class="flex items-center gap-4 mb-6">
+                                <div class="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0"
+                                     style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); box-shadow: 0 8px 20px -6px rgba(219,39,119,.5);">
+                                    <i class="fas fa-user text-white text-2xl"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <h2 class="text-xl font-extrabold text-ink truncate">
+                                        ${escapeHtml(state.currentUser || '')}
+                                    </h2>
+                                    <p class="text-mute text-sm">
+                                        Группа ${escapeHtml(meta.group || '').replace('-', '.')}
+                                    </p>
+                                </div>
                             </div>
-                            <div>
-                                <h2 class="text-xl font-bold text-ink">
-                                    ${escapeHtml(state.currentUser || '')}
-                                </h2>
-                                <p class="text-mute text-sm">
-                                    Группа ${escapeHtml(meta.group || '').replace('-', '.')}
-                                </p>
-                            </div>
-                        </div>
 
-                        <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
-                            <div class="flex items-center justify-between mb-2">
-                                <span class="text-xs uppercase tracking-wider text-mute font-semibold">
-                                    Опыт
-                                </span>
-                                <span class="text-2xl font-extrabold" style="color:var(--rose-500);">
-                                    ${state.experience} XP
-                                </span>
-                            </div>
-                            <div class="progress">
-                                <div class="progress-bar" style="width:${progress}%"></div>
+                            <div class="p-5 rounded-2xl"
+                                 style="background:var(--cream-50); border:1px solid var(--line);">
+                                <div class="flex items-center justify-between mb-3">
+                                    <span class="text-xs uppercase tracking-wider font-bold"
+                                          style="color: var(--mute);">
+                                        Опыт
+                                    </span>
+                                    <span class="font-extrabold"
+                                          style="font-size: 1.8rem; color: var(--rose-500); line-height: 1;">
+                                        ${state.experience} <span style="font-size: .9rem;">XP</span>
+                                    </span>
+                                </div>
+                                <div class="progress">
+                                    <div class="progress-bar" style="width:${progress}%"></div>
+                                </div>
+                                <div class="text-xs text-mute mt-2">
+                                    ${state.experience} / 500 XP до следующего уровня
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="card">
-                    <div class="card-header">
-                        <h3 class="flex items-center gap-2">
-                            <i class="fas fa-key" style="color:var(--rose-400);"></i>
-                            Смена пароля
-                        </h3>
-                    </div>
-                    <div class="card-body">
-                        <form id="changePasswordForm" class="space-y-4">
-                            <div id="changePassError"
-                                 class="hidden p-3 rounded-lg text-sm"
-                                 style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                            </div>
-                            <div id="changePassSuccess"
-                                 class="hidden p-3 rounded-lg text-sm"
-                                 style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
-                            </div>
+                <div class="md:col-span-2">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <h3 class="flex items-center gap-2">
+                                <i class="fas fa-key" style="color: var(--rose-400);"></i>
+                                Смена пароля
+                            </h3>
+                        </div>
+                        <div class="panel-body">
+                            <form id="changePasswordForm" class="space-y-4">
+                                <div id="changePassError"
+                                     class="hidden p-3 rounded-xl text-sm"
+                                     style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
+                                </div>
+                                <div id="changePassSuccess"
+                                     class="hidden p-3 rounded-xl text-sm"
+                                     style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
+                                </div>
 
-                            <div class="form-group mb-0">
-                                <label class="form-label">Текущий пароль</label>
-                                <input type="password" id="currentPassword"
-                                       class="form-input"
-                                       placeholder="Введите текущий пароль" required />
-                            </div>
+                                <div class="form-group mb-0">
+                                    <label class="form-label">Текущий пароль</label>
+                                    <input type="password" id="currentPassword"
+                                           class="form-input"
+                                           placeholder="Введите текущий пароль" required />
+                                </div>
 
-                            <div class="form-group mb-0">
-                                <label class="form-label">Новый пароль</label>
-                                <input type="password" id="newPassword"
-                                       class="form-input"
-                                       placeholder="Минимум 6 символов" required />
-                            </div>
+                                <div class="form-group mb-0">
+                                    <label class="form-label">Новый пароль</label>
+                                    <input type="password" id="newPassword"
+                                           class="form-input"
+                                           placeholder="Минимум 6 символов" required />
+                                </div>
 
-                            <button type="submit" class="btn btn-primary btn-block">
-                                Обновить пароль
-                            </button>
-                        </form>
+                                <button type="submit" class="btn btn-primary btn-block">
+                                    <i class="fas fa-save"></i>
+                                    Обновить пароль
+                                </button>
+                            </form>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -531,80 +546,66 @@ function renderProfilePage() {
 function renderMaterialsPage() {
     const isCipherAllowed = state.userMeta && state.userMeta.group === '3-1';
 
+    const filterBtn = (type, icon, label) => `
+        <button onclick="setFilter('${type}')"
+                class="tab-btn ${state.activityFilter === type ? 'active' : ''}">
+            <i class="fas ${icon}"></i> ${label}
+        </button>
+    `;
+
     return `
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
-            <div class="page-header" style="flex-wrap:wrap;">
+        <div class="page-wrap fade-in">
+            <div class="page-header">
                 <div class="page-header-icon">
                     <i class="fas fa-book-open"></i>
                 </div>
-                <div class="page-header-text flex-1">
+                <div class="page-header-text grow">
                     <h1>Учебный материал</h1>
                     <p>Группа ${state.userMeta ? escapeHtml(state.userMeta.group).replace('-', '.') : ''}</p>
                 </div>
-                <div class="flex items-center gap-3">
-                    <div class="badge badge-rose" style="padding:8px 14px; font-size:14px;">
-                        <i class="fas fa-star"></i> ${state.experience} XP
-                    </div>
+                <div class="chip" style="background: var(--rose-50); border-color: var(--rose-200); color: var(--rose-600); font-weight: 700; padding: 8px 14px;">
+                    <i class="fas fa-star"></i> ${state.experience} XP
                 </div>
             </div>
 
-            <section class="mb-12">
+            <section class="page-section">
                 <div class="flex items-center gap-3 mb-4">
-                    <div class="w-9 h-9 rounded-lg flex items-center justify-center"
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                          style="background:var(--lav-100); color:var(--lav-500);">
                         <i class="fas fa-book"></i>
                     </div>
-                    <h2>Теория</h2>
+                    <h2 style="margin:0;">Теория</h2>
                 </div>
 
                 <div id="lecturesList"
-                     class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-3">
+                     class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
                     ${skeletonCards(6)}
                 </div>
             </section>
 
-            <section>
+            <section class="page-section">
                 <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
                     <div class="flex items-center gap-3">
-                        <div class="w-9 h-9 rounded-lg flex items-center justify-center"
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                              style="background:var(--rose-100); color:var(--rose-500);">
                             <i class="fas fa-tasks"></i>
                         </div>
-                        <h2>Активности</h2>
+                        <h2 style="margin:0;">Активности</h2>
                     </div>
                 </div>
 
                 <div class="flex flex-wrap gap-2 mb-6" id="activityFilters">
-                    <button onclick="setFilter('all')"
-                            class="tab-btn ${state.activityFilter === 'all' ? 'active' : ''}">
-                        <i class="fas fa-th-large"></i> Все
-                    </button>
-                    <button onclick="setFilter('custom')"
-                            class="tab-btn ${state.activityFilter === 'custom' ? 'active' : ''}">
-                        <i class="fas fa-pen-fancy"></i> Задачи
-                    </button>
-                    ${isCipherAllowed ? `
-                    <button onclick="setFilter('cipher')"
-                            class="tab-btn ${state.activityFilter === 'cipher' ? 'active' : ''}">
-                        <i class="fas fa-key"></i> Шифры
-                    </button>` : ''}
-                    <button onclick="setFilter('quiz')"
-                            class="tab-btn ${state.activityFilter === 'quiz' ? 'active' : ''}">
-                        <i class="fas fa-question"></i> Квизы
-                    </button>
-                    <button onclick="setFilter('test')"
-                            class="tab-btn ${state.activityFilter === 'test' ? 'active' : ''}">
-                        <i class="fas fa-check-square"></i> Тесты
-                    </button>
-                    <button onclick="setFilter('game')"
-                            class="tab-btn ${state.activityFilter === 'game' ? 'active' : ''}">
-                        <i class="fas fa-dice"></i> Своя игра
-                    </button>
+                    ${filterBtn('all', 'fa-th-large', 'Все')}
+                    ${filterBtn('custom', 'fa-pen-fancy', 'Задачи')}
+                    ${isCipherAllowed ? filterBtn('cipher', 'fa-key', 'Шифры') : ''}
+                    ${filterBtn('quiz', 'fa-question', 'Квизы')}
+                    ${filterBtn('test', 'fa-check-square', 'Тесты')}
+                    ${filterBtn('game', 'fa-dice', 'Своя игра')}
                 </div>
 
                 <div id="activitiesGrid"
-                     class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
-                    ${skeletonCards(6)}
+                     class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                    ${skeletonCards(5)}
                 </div>
             </section>
         </div>
@@ -622,10 +623,6 @@ async function loadMaterials() {
 
     if (profRes.ok) {
         state.experience = Number(profRes.data.experience) || 0;
-        const xpBadge = document.querySelector('.page-header .badge');
-        if (xpBadge) {
-            xpBadge.innerHTML = `<i class="fas fa-star"></i> ${state.experience} XP`;
-        }
     }
 
     const lecContainer = document.getElementById('lecturesList');
@@ -647,7 +644,7 @@ async function loadMaterials() {
                 return `
                     <button onclick="openLecture(${l.id})"
                             class="tile-card text-left"
-                            style="background:var(--lav-50); border:1px solid var(--lav-200);">
+                            style="background:var(--lav-50); border:1px solid var(--lav-200); min-height: 140px;">
                         <div class="flex justify-between items-start z-10 relative">
                             <div class="tile-icon" style="background:var(--lav-100); color:var(--lav-500);">
                                 <i class="fas ${fIcon.icon}"></i>
@@ -655,7 +652,7 @@ async function loadMaterials() {
                             <span class="badge badge-lav">${label}</span>
                         </div>
                         <div class="z-10 relative">
-                            <h3 class="font-bold text-ink text-sm line-clamp-2 leading-snug">
+                            <h3 class="font-bold text-ink text-sm line-clamp-2 leading-snug" style="margin:0;">
                                 ${escapeHtml(l.title)}
                             </h3>
                         </div>
@@ -697,7 +694,7 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
                  style="background:var(--cream-100);">
                 <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
                      id="pdfLoader">
-                    <div class="card px-4 py-3 flex items-center gap-2 font-medium text-ink">
+                    <div class="card px-5 py-3 flex items-center gap-2 font-medium text-ink">
                         <i class="fas fa-spinner fa-spin" style="color:var(--rose-400);"></i>
                         Загрузка лекции...
                     </div>
@@ -706,7 +703,7 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
         `
         : `
             <div class="modal-body">
-                <p class="text-ink whitespace-pre-wrap leading-relaxed text-lg">
+                <p class="text-ink whitespace-pre-wrap leading-relaxed text-lg" style="margin:0;">
                     ${escapeHtml(textContent)}
                 </p>
             </div>
@@ -729,7 +726,7 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
         <div class="modal-backdrop" onclick="if(event.target===this) closeLectureModal()">
             <div class="modal" style="max-width:1024px; height:92vh;">
                 <div class="modal-header">
-                    <h2 class="truncate">${escapeHtml(title)}</h2>
+                    <h2 class="truncate" style="margin:0;">${escapeHtml(title)}</h2>
                     <div class="flex items-center gap-2 shrink-0">
                         ${actionsHtml}
                         <button onclick="closeLectureModal()" class="btn-icon" title="Закрыть">
@@ -849,7 +846,7 @@ function renderActivityGrid() {
                     <span class="text-[10px] uppercase tracking-wider font-bold opacity-70">
                         ${cfg.label}
                     </span>
-                    <h3 class="font-bold text-ink text-sm mt-1 line-clamp-2 leading-snug">
+                    <h3 class="font-bold text-ink text-sm mt-1 line-clamp-2 leading-snug" style="margin:0;">
                         ${escapeHtml(a.title)}
                     </h3>
                     <div class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold bg-white/80 rounded-full px-2 py-1 text-ink">
@@ -865,17 +862,19 @@ function renderActivityGrid() {
 // ============ СТРАНИЦА АКТИВНОСТИ (СТУДЕНТ) ============
 function renderActivityPage() {
     return `
-        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
+        <div class="page-wrap fade-in" style="max-width: 960px;">
             <button onclick="navigate('materials')"
                     class="btn btn-ghost btn-sm mb-4">
                 <i class="fas fa-arrow-left"></i> Назад к материалам
             </button>
             <div id="activityContent">
-                <div class="card p-8">
-                    <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
-                    <div class="skeleton skeleton-line mt-4" style="width:70%;"></div>
-                    <div class="skeleton skeleton-line" style="width:90%;"></div>
-                    <div class="skeleton skeleton-line short"></div>
+                <div class="panel">
+                    <div class="panel-body">
+                        <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
+                        <div class="skeleton skeleton-line mt-4" style="width:70%;"></div>
+                        <div class="skeleton skeleton-line" style="width:90%;"></div>
+                        <div class="skeleton skeleton-line short"></div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -894,8 +893,9 @@ async function loadActivity() {
 
     if (!ok) {
         container.innerHTML = `
-            <div class="card p-8 text-center" style="color:var(--coral-500);">
-                Не удалось загрузить активность
+            <div class="panel p-8 text-center" style="color:var(--coral-500);">
+                <i class="fas fa-exclamation-triangle text-3xl mb-3"></i>
+                <div class="font-bold">Не удалось загрузить активность</div>
             </div>
         `;
         return;
@@ -909,10 +909,10 @@ async function loadActivity() {
     let downloadBtn = '';
     if (data.file_data && data.file_name) {
         downloadBtn = `
-            <div class="mt-6 p-4 rounded-xl flex items-center justify-between gap-4 flex-wrap"
+            <div class="mt-6 p-4 rounded-2xl flex items-center justify-between gap-4 flex-wrap"
                  style="border:1px solid var(--line); background:var(--cream-50);">
                 <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-12 h-12 rounded-lg flex items-center justify-center text-2xl shrink-0"
+                    <div class="w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0"
                          style="background:var(--lav-50); color:var(--lav-500);">
                         <i class="fas ${fileIcon.icon}"></i>
                     </div>
@@ -932,10 +932,10 @@ async function loadActivity() {
         `;
     } else if (data.file_name) {
         downloadBtn = `
-            <div class="mt-6 p-4 rounded-xl flex items-center justify-between gap-4 flex-wrap"
+            <div class="mt-6 p-4 rounded-2xl flex items-center justify-between gap-4 flex-wrap"
                  style="border:1px solid var(--line); background:var(--cream-50);">
                 <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-12 h-12 rounded-lg flex items-center justify-center text-2xl shrink-0"
+                    <div class="w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0"
                          style="background:var(--lav-50); color:var(--lav-500);">
                         <i class="fas ${fileIcon.icon}"></i>
                     </div>
@@ -958,13 +958,13 @@ async function loadActivity() {
     let photoBlock = '';
     if (isCustom) {
         photoBlock = `
-            <div class="mt-6 p-4 rounded-xl"
+            <div class="mt-6 p-4 rounded-2xl"
                  style="border:1px solid var(--line); background:var(--cream-50);">
                 <h3 class="font-bold text-ink mb-3 flex items-center gap-2">
                     <i class="fas fa-camera" style="color:var(--rose-400);"></i>
                     Фото решения
                 </h3>
-                <div id="photosList" class="flex flex-wrap gap-2 mb-3"></div>
+                <div id="photosList" class="flex flex-wrap gap-2 mb-2"></div>
                 <div class="text-sm text-mute">
                     Фото можно прикрепить при отправке ответа.
                 </div>
@@ -978,6 +978,7 @@ async function loadActivity() {
         const alreadyNote = data.completed
             ? `<div class="mb-4 p-3 rounded-xl text-sm"
                     style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
+                   <i class="fas fa-info-circle mr-1"></i>
                    Вы уже проходили этот тест. Повторное прохождение не начисляет XP.
                </div>`
             : '';
@@ -1003,7 +1004,7 @@ async function loadActivity() {
                 `;
             } else {
                 body = (q.options || []).map((opt, optIdx) => `
-                    <label class="flex items-center gap-3 p-3 rounded-lg cursor-pointer transition"
+                    <label class="flex items-center gap-3 p-3 rounded-xl cursor-pointer transition"
                            style="background:var(--white); border:1px solid var(--line);">
                         <input type="radio"
                                name="q_${q.id}"
@@ -1017,7 +1018,8 @@ async function loadActivity() {
             return `
                 <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
                     <div class="font-bold text-ink mb-3 text-lg">
-                        ${i + 1}. ${escapeHtml(q.text)}
+                        <span class="chip" style="margin-right:8px;">#${i + 1}</span>
+                        ${escapeHtml(q.text)}
                     </div>
                     <div class="space-y-2">
                         ${body}
@@ -1048,7 +1050,8 @@ async function loadActivity() {
         `;
     } else if (data.completed) {
         actionHtml = `
-            <div class="flex items-center gap-3 font-bold text-lg" style="color:var(--mint-500);">
+            <div class="flex items-center gap-3 font-bold text-lg p-4 rounded-2xl"
+                 style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
                 <i class="fas fa-check-circle text-2xl"></i>
                 Задача решена
             </div>
@@ -1065,7 +1068,7 @@ async function loadActivity() {
             <div class="form-group">
                 <label class="form-label">Фото решения (необязательно):</label>
                 <input type="file" id="taskPhotoInput" accept="image/*" multiple
-                       class="text-sm" />
+                       class="form-input" style="padding: 8px 12px; font-size: 13px;" />
             </div>
 
             <button onclick="submitCustomTask()" class="btn btn-primary btn-lg btn-block">
@@ -1082,9 +1085,9 @@ async function loadActivity() {
     }
 
     container.innerHTML = `
-        <div class="card overflow-hidden">
-            <div class="p-8 border-b"
-                 style="border-color:var(--line); background:linear-gradient(135deg, var(--cream-50), var(--white));">
+        <div class="panel">
+            <div class="p-6 sm:p-8"
+                 style="border-bottom:1px solid var(--line); background: linear-gradient(135deg, var(--cream-50), #ffffff);">
                 <div class="inline-flex items-center gap-2 mb-3">
                     <span class="badge ${cfg.badge}">
                         <i class="fas ${cfg.icon}"></i> ${cfg.label}
@@ -1093,20 +1096,21 @@ async function loadActivity() {
                         <i class="fas fa-star"></i> ${data.xp || 10} XP
                     </span>
                 </div>
-                <h1 class="text-3xl font-extrabold text-ink">
+                <h1 style="margin:0; font-size: 1.9rem;">
                     ${escapeHtml(data.title)}
                 </h1>
             </div>
 
-            <div class="p-8">
-                <p class="text-ink whitespace-pre-wrap leading-relaxed text-lg">
+            <div class="p-6 sm:p-8">
+                <p class="text-ink whitespace-pre-wrap leading-relaxed"
+                   style="font-size: 1.05rem; margin:0;">
                     ${escapeHtml(data.description || 'Без описания')}
                 </p>
 
                 ${downloadBtn}
                 ${photoBlock}
 
-                <div class="mt-8 pt-6 border-t" style="border-color:var(--line);" id="activityAction">
+                <div class="mt-8 pt-6" style="border-top:1px solid var(--line);" id="activityAction">
                     ${actionHtml}
                 </div>
             </div>
@@ -1204,7 +1208,7 @@ async function submitTestAnswers(auto = false) {
     if (!res.ok) {
         if (resultDiv) {
             resultDiv.innerHTML = `
-                <div class="p-4 rounded-xl text-center"
+                <div class="p-5 rounded-2xl text-center"
                      style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
                     <div class="font-bold text-lg mb-1">
                         ${res.data.message || 'Тест не пройден'}
@@ -1215,7 +1219,7 @@ async function submitTestAnswers(auto = false) {
                     </div>
                     <button onclick="submitTestAnswers()"
                             class="btn btn-danger mt-3">
-                        Попробовать снова
+                        <i class="fas fa-redo"></i> Попробовать снова
                     </button>
                 </div>
             `;
@@ -1227,15 +1231,16 @@ async function submitTestAnswers(auto = false) {
 
         if (actionDiv) {
             actionDiv.innerHTML = `
-                <div class="flex flex-col items-center gap-2 py-4">
-                    <div class="text-5xl">🎉</div>
-                    <div class="font-bold text-lg" style="color:var(--mint-500);">
+                <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
+                     style="background:var(--mint-50); border:1px solid var(--mint-200);">
+                    <div style="font-size: 3.5rem;">🎉</div>
+                    <div class="font-extrabold text-lg" style="color: var(--mint-500);">
                         ${res.data.already
                             ? 'Вы уже проходили этот тест'
-                            : `+${res.data.xp} XP (Результат: ${res.data.score}%)`}
+                            : `+${res.data.xp} XP · Результат: ${res.data.score}%`}
                     </div>
                     <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
-                        <i class="fas fa-check-circle"></i> Задача решена
+                        <i class="fas fa-check-circle"></i> Тест пройден
                     </div>
                 </div>
             `;
@@ -1243,7 +1248,6 @@ async function submitTestAnswers(auto = false) {
     }
 }
 
-// Задача: одна кнопка — проверить ответ и (если верно) загрузить выбранные фото
 async function submitCustomTask() {
     const input = document.getElementById('customAnswerInput');
     const answer = input ? input.value.trim() : '';
@@ -1266,6 +1270,7 @@ async function submitCustomTask() {
             resultDiv.innerHTML = `
                 <div class="p-4 rounded-xl text-center"
                      style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
+                    <i class="fas fa-times-circle mr-1"></i>
                     ${res.data.message || 'Неверный ответ'}
                 </div>
             `;
@@ -1282,9 +1287,10 @@ async function submitCustomTask() {
 
     if (actionDiv) {
         actionDiv.innerHTML = `
-            <div class="flex flex-col items-center gap-2 py-4">
-                <div class="text-5xl">🎉</div>
-                <div class="font-bold text-lg" style="color:var(--mint-500);">
+            <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
+                 style="background:var(--mint-50); border:1px solid var(--mint-200);">
+                <div style="font-size: 3.5rem;">🎉</div>
+                <div class="font-extrabold text-lg" style="color: var(--mint-500);">
                     +${res.data.xp} XP
                 </div>
                 <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
@@ -1345,7 +1351,8 @@ async function completeActivity() {
     if (data.already) {
         if (action) {
             action.innerHTML = `
-                <div class="flex items-center gap-3 font-bold text-lg" style="color:var(--mute);">
+                <div class="flex items-center gap-3 font-bold text-lg p-4 rounded-2xl"
+                     style="background:var(--cream-100); color:var(--mute);">
                     <i class="fas fa-check-circle text-2xl"></i>
                     Вы уже выполнили это задание
                 </div>
@@ -1358,9 +1365,10 @@ async function completeActivity() {
 
     if (action) {
         action.innerHTML = `
-            <div class="flex flex-col items-center gap-2 py-4">
-                <div class="text-5xl">🎉</div>
-                <div class="font-bold text-lg" style="color:var(--mint-500);">
+            <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
+                 style="background:var(--mint-50); border:1px solid var(--mint-200);">
+                <div style="font-size: 3.5rem;">🎉</div>
+                <div class="font-extrabold text-lg" style="color: var(--mint-500);">
                     +${data.xp} XP
                 </div>
                 <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
@@ -1392,9 +1400,9 @@ async function loadTaskPhotos() {
 // ============ РЕЙТИНГ ============
 function renderLeaderboardPage() {
     return `
-        <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
+        <div class="page-wrap fade-in" style="max-width: 780px;">
             <div class="page-header">
-                <div class="page-header-icon" style="background:var(--rose-100); color:var(--rose-600);">
+                <div class="page-header-icon" style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); color: #fff;">
                     <i class="fas fa-trophy"></i>
                 </div>
                 <div class="page-header-text">
@@ -1422,8 +1430,9 @@ async function loadLeaderboard() {
 
     if (!ok || !data.leaders) {
         container.innerHTML = `
-            <div class="card p-8 text-center" style="color:var(--coral-500);">
-                Не удалось загрузить рейтинг
+            <div class="panel p-8 text-center" style="color:var(--coral-500);">
+                <i class="fas fa-exclamation-triangle text-3xl mb-2"></i>
+                <div class="font-bold">Не удалось загрузить рейтинг</div>
             </div>
         `;
         return;
@@ -1445,24 +1454,26 @@ async function loadLeaderboard() {
 
         return `
             <div class="card p-4 flex items-center gap-4"
-                 style="${isMe ? 'border-color:var(--rose-300); background:var(--rose-50);' : ''}">
+                 style="${isMe
+                     ? 'border-color:var(--rose-300); background: linear-gradient(135deg, var(--rose-50), #fff); box-shadow: 0 8px 24px -8px rgba(236,72,153,.35);'
+                     : ''}">
                 <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg shrink-0"
                      style="${i < 3
-                        ? 'background:var(--rose-100); color:var(--rose-600);'
+                        ? 'background: linear-gradient(135deg, var(--rose-100), var(--rose-200)); color:var(--rose-600);'
                         : 'background:var(--cream-100); color:var(--mute);'}">
                     ${i < 3 ? medals[i] : i + 1}
                 </div>
-                <div class="flex-1 min-w-0">
-                    <div class="font-bold text-ink truncate">
+                <div class="grow">
+                    <div class="font-bold text-ink truncate flex items-center gap-2">
                         ${escapeHtml(l.username)}
-                        ${isMe ? '<span class="badge badge-rose ml-2">Ты</span>' : ''}
+                        ${isMe ? '<span class="badge badge-rose">Ты</span>' : ''}
                     </div>
                 </div>
-                <div class="text-right">
-                    <div class="font-extrabold text-lg" style="color:var(--rose-500);">
+                <div class="text-right shrink-0">
+                    <div class="font-extrabold text-lg" style="color:var(--rose-500); line-height:1;">
                         ${l.experience}
                     </div>
-                    <div class="text-[10px] uppercase tracking-wider text-mute">XP</div>
+                    <div class="text-[10px] uppercase tracking-wider text-mute font-bold">XP</div>
                 </div>
             </div>
         `;
@@ -1471,8 +1482,21 @@ async function loadLeaderboard() {
 
 // ============ ПРЕПОДАВАТЕЛЬ: КАБИНЕТ ============
 function renderTeacherHome() {
+    const quickBtn = (page, icon, title, subtitle, tone) => `
+        <button onclick="navigate('${page}')"
+                class="p-5 rounded-2xl text-left transition flex flex-col gap-2"
+                style="background: ${tone.bg}; border: 1px solid ${tone.border}; cursor:pointer;">
+            <div class="w-11 h-11 rounded-xl flex items-center justify-center"
+                 style="background: ${tone.iconBg}; color: ${tone.iconColor};">
+                <i class="fas ${icon}"></i>
+            </div>
+            <div class="font-bold text-ink">${title}</div>
+            <div class="text-xs text-mute">${subtitle}</div>
+        </button>
+    `;
+
     return `
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
+        <div class="page-wrap fade-in">
             <div class="page-header">
                 <div class="page-header-icon">
                     <i class="fas fa-user-circle"></i>
@@ -1483,94 +1507,96 @@ function renderTeacherHome() {
                 </div>
             </div>
 
-            <div class="grid md:grid-cols-2 gap-6">
-                <div class="card">
-                    <div class="card-body">
-                        <div class="flex items-center gap-4 mb-6">
-                            <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-peach-400 to-peach-600 flex items-center justify-center shadow-lg shadow-peach-200">
-                                <i class="fas fa-chalkboard-teacher text-white text-2xl"></i>
+            <div class="grid md:grid-cols-5 gap-6">
+                <div class="md:col-span-3 space-y-6">
+                    <div class="panel">
+                        <div class="panel-body">
+                            <div class="flex items-center gap-4 mb-6">
+                                <div class="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0"
+                                     style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); box-shadow: 0 8px 20px -6px rgba(219,39,119,.5);">
+                                    <i class="fas fa-chalkboard-teacher text-white text-2xl"></i>
+                                </div>
+                                <div class="min-w-0">
+                                    <h2 class="text-xl font-extrabold text-ink truncate">
+                                        ${escapeHtml(state.currentUser || '')}
+                                    </h2>
+                                    <p class="text-mute text-sm">Преподаватель</p>
+                                </div>
                             </div>
-                            <div>
-                                <h2 class="text-xl font-bold text-ink">
-                                    ${escapeHtml(state.currentUser || '')}
-                                </h2>
-                                <p class="text-mute text-sm">Преподаватель</p>
+
+                            <div id="teacherHomeStats" class="grid grid-cols-2 gap-4">
+                                <div class="stat-tile">
+                                    <div class="stat-label">Всего студентов</div>
+                                    <div class="stat-value">–</div>
+                                </div>
+                                <div class="stat-tile">
+                                    <div class="stat-label">Групп</div>
+                                    <div class="stat-value">–</div>
+                                </div>
                             </div>
                         </div>
+                    </div>
 
-                        <div id="teacherHomeStats" class="grid grid-cols-2 gap-3 mb-6">
-                            <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
-                                <div class="skeleton skeleton-line short"></div>
-                            </div>
-                            <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
-                                <div class="skeleton skeleton-line short"></div>
-                            </div>
-                        </div>
-
-                        <div class="grid grid-cols-2 gap-3">
-                            <button onclick="navigate('teacher-students')"
-                                    class="p-4 rounded-xl text-left transition"
-                                    style="background:var(--lav-50); border:1px solid var(--lav-200);">
-                                <i class="fas fa-users text-xl mb-2" style="color:var(--lav-500);"></i>
-                                <div class="font-bold text-ink">Студенты</div>
-                                <div class="text-xs text-mute">Управление</div>
-                            </button>
-
-                            <button onclick="navigate('teacher-materials')"
-                                    class="p-4 rounded-xl text-left transition"
-                                    style="background:var(--rose-50); border:1px solid var(--rose-200);">
-                                <i class="fas fa-book text-xl mb-2" style="color:var(--rose-500);"></i>
-                                <div class="font-bold text-ink">Материалы</div>
-                                <div class="text-xs text-mute">Лекции и задачи</div>
-                            </button>
-
-                            <button onclick="navigate('teacher-submissions')"
-                                    class="p-4 rounded-xl text-left transition col-span-2"
-                                    style="background:var(--cream-100); border:1px solid var(--line);">
-                                <i class="fas fa-camera text-xl mb-2" style="color:var(--mute);"></i>
-                                <div class="font-bold text-ink">Проверка работ</div>
-                                <div class="text-xs text-mute">Фото решений студентов</div>
-                            </button>
+                    <div>
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3"
+                            style="margin-bottom: 12px;">
+                            Быстрый переход
+                        </h3>
+                        <div class="grid grid-cols-2 gap-4">
+                            ${quickBtn('teacher-students', 'fa-users', 'Студенты', 'Управление', {
+                                bg: 'var(--lav-50)', border: 'var(--lav-200)',
+                                iconBg: 'var(--lav-100)', iconColor: 'var(--lav-500)'
+                            })}
+                            ${quickBtn('teacher-materials', 'fa-book', 'Материалы', 'Лекции и задачи', {
+                                bg: 'var(--rose-50)', border: 'var(--rose-200)',
+                                iconBg: 'var(--rose-100)', iconColor: 'var(--rose-500)'
+                            })}
+                            ${quickBtn('teacher-submissions', 'fa-camera', 'Проверка работ', 'Фото решений', {
+                                bg: 'var(--cream-50)', border: 'var(--line)',
+                                iconBg: 'var(--cream-200)', iconColor: 'var(--mute)'
+                            })}
                         </div>
                     </div>
                 </div>
 
-                <div class="card">
-                    <div class="card-header">
-                        <h3 class="flex items-center gap-2">
-                            <i class="fas fa-key" style="color:var(--rose-400);"></i>
-                            Смена пароля
-                        </h3>
-                    </div>
-                    <div class="card-body">
-                        <form id="teacherPasswordForm" class="space-y-4">
-                            <div id="teacherPassError"
-                                 class="hidden p-3 rounded-lg text-sm"
-                                 style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                            </div>
-                            <div id="teacherPassSuccess"
-                                 class="hidden p-3 rounded-lg text-sm"
-                                 style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
-                            </div>
+                <div class="md:col-span-2">
+                    <div class="panel">
+                        <div class="panel-header">
+                            <h3 class="flex items-center gap-2" style="margin:0;">
+                                <i class="fas fa-key" style="color:var(--rose-400);"></i>
+                                Смена пароля
+                            </h3>
+                        </div>
+                        <div class="panel-body">
+                            <form id="teacherPasswordForm" class="space-y-4">
+                                <div id="teacherPassError"
+                                     class="hidden p-3 rounded-xl text-sm"
+                                     style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
+                                </div>
+                                <div id="teacherPassSuccess"
+                                     class="hidden p-3 rounded-xl text-sm"
+                                     style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
+                                </div>
 
-                            <div class="form-group mb-0">
-                                <label class="form-label">Текущий пароль</label>
-                                <input type="password" id="teacherCurrentPassword"
-                                       class="form-input"
-                                       placeholder="Введите текущий пароль" required />
-                            </div>
+                                <div class="form-group mb-0">
+                                    <label class="form-label">Текущий пароль</label>
+                                    <input type="password" id="teacherCurrentPassword"
+                                           class="form-input"
+                                           placeholder="Введите текущий пароль" required />
+                                </div>
 
-                            <div class="form-group mb-0">
-                                <label class="form-label">Новый пароль</label>
-                                <input type="password" id="teacherNewPassword"
-                                       class="form-input"
-                                       placeholder="Минимум 6 символов" required />
-                            </div>
+                                <div class="form-group mb-0">
+                                    <label class="form-label">Новый пароль</label>
+                                    <input type="password" id="teacherNewPassword"
+                                           class="form-input"
+                                           placeholder="Минимум 6 символов" required />
+                                </div>
 
-                            <button type="submit" class="btn btn-primary btn-block">
-                                Обновить пароль
-                            </button>
-                        </form>
+                                <button type="submit" class="btn btn-primary btn-block">
+                                    <i class="fas fa-save"></i> Обновить пароль
+                                </button>
+                            </form>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1586,21 +1612,13 @@ async function loadTeacherHomeStats() {
     if (!c) return;
 
     c.innerHTML = `
-        <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
-            <div class="text-xs uppercase text-mute font-semibold">
-                Всего студентов
-            </div>
-            <div class="text-2xl font-bold text-ink mt-1">
-                ${data.total || 0}
-            </div>
+        <div class="stat-tile">
+            <div class="stat-label">Всего студентов</div>
+            <div class="stat-value">${data.total || 0}</div>
         </div>
-        <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
-            <div class="text-xs uppercase text-mute font-semibold">
-                Групп
-            </div>
-            <div class="text-2xl font-bold text-ink mt-1">
-                ${(data.groups || []).length}
-            </div>
+        <div class="stat-tile">
+            <div class="stat-label">Групп</div>
+            <div class="stat-value">${(data.groups || []).length}</div>
         </div>
     `;
 }
@@ -1615,12 +1633,12 @@ function renderTeacherStudents() {
     `;
 
     return `
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
+        <div class="page-wrap fade-in">
             <div class="page-header">
                 <div class="page-header-icon">
                     <i class="fas fa-users"></i>
                 </div>
-                <div class="page-header-text flex-1">
+                <div class="page-header-text grow">
                     <h1>Студенты</h1>
                     <p>Управление группами и успеваемостью</p>
                 </div>
@@ -1630,20 +1648,20 @@ function renderTeacherStudents() {
             </div>
 
             <div id="teacherStats" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                <div class="card p-4"><div class="skeleton skeleton-line short"></div></div>
-                <div class="card p-4"><div class="skeleton skeleton-line short"></div></div>
+                <div class="stat-tile"><div class="stat-label">Загрузка…</div></div>
+                <div class="stat-tile"><div class="stat-label">Загрузка…</div></div>
             </div>
 
-            <div class="flex gap-2 mb-5 flex-wrap">
+            <div class="flex gap-2 mb-6 flex-wrap">
                 ${groupBtn('all', 'Все')}
                 ${groupBtn('3-1', 'Группа 3.1')}
                 ${groupBtn('3-2', 'Группа 3.2')}
                 ${groupBtn('4-1', 'Группа 4.1')}
             </div>
 
-            <div class="card">
-                <div class="card-header flex-wrap">
-                    <h2>Список студентов</h2>
+            <div class="panel">
+                <div class="panel-header flex-wrap">
+                    <h2 style="margin:0; font-size: 1.25rem;">Список студентов</h2>
                     <div class="flex gap-2">
                         <button onclick="loadStudents()" class="btn btn-secondary btn-sm">
                             <i class="fas fa-sync-alt"></i> Обновить
@@ -1653,7 +1671,7 @@ function renderTeacherStudents() {
                         </button>
                     </div>
                 </div>
-                <div class="card-body">
+                <div class="panel-body">
                     <div id="studentsList" class="space-y-4">
                         <div class="skeleton skeleton-line" style="width:50%;"></div>
                     </div>
@@ -1677,17 +1695,15 @@ async function loadStats() {
 
     container.innerHTML = [
         `
-        <div class="card p-4">
-            <div class="text-mute text-xs uppercase tracking-wider">Всего</div>
-            <div class="text-2xl font-bold text-ink">${data.total || 0}</div>
+        <div class="stat-tile">
+            <div class="stat-label">Всего</div>
+            <div class="stat-value">${data.total || 0}</div>
         </div>
         `,
         ...(data.groups || []).map(g => `
-        <div class="card p-4">
-            <div class="text-mute text-xs uppercase tracking-wider">
-                Группа ${escapeHtml(g.group_label).replace('-', '.')}
-            </div>
-            <div class="text-2xl font-bold text-ink">${g.count}</div>
+        <div class="stat-tile">
+            <div class="stat-label">Группа ${escapeHtml(g.group_label).replace('-', '.')}</div>
+            <div class="stat-value">${g.count}</div>
         </div>
         `)
     ].join('');
@@ -1721,11 +1737,13 @@ async function loadStudents() {
     }
 
     container.innerHTML = Object.entries(groups).map(([group, list]) => `
-        <div class="rounded-xl p-4"
+        <div class="rounded-2xl p-4"
              style="border:1px solid var(--line); background:var(--cream-50);">
             <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
                 <h3 class="font-bold text-ink flex items-center gap-2">
-                    Группа ${escapeHtml(group).replace('-', '.')}
+                    <span class="chip" style="background:var(--rose-100); color:var(--rose-600); border-color: var(--rose-200);">
+                        ${escapeHtml(group).replace('-', '.')}
+                    </span>
                     <span class="badge badge-neutral">${list.length}</span>
                 </h3>
                 <button onclick="cleanupGroup('${group}')" class="btn btn-danger btn-sm">
@@ -1734,23 +1752,21 @@ async function loadStudents() {
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-sm">
+                <table class="data-table">
                     <tbody>
                         ${list.map(s => `
-                            <tr class="border-b last:border-0" style="border-color:var(--line);">
-                                <td class="py-2 pr-3 text-mute text-xs">#${s.id}</td>
-                                <td class="py-2 pr-3 font-medium text-ink">
-                                    ${escapeHtml(s.username)}
-                                </td>
-                                <td class="py-2 pr-3 text-mute text-xs">
+                            <tr>
+                                <td class="text-mute text-xs" style="width:50px;">#${s.id}</td>
+                                <td class="font-semibold text-ink">${escapeHtml(s.username)}</td>
+                                <td class="text-mute text-xs">
                                     ${escapeHtml(formatDate(s.registration_date))}
                                 </td>
-                                <td class="py-2 pr-3">
+                                <td>
                                     <span class="badge badge-rose">
                                         <i class="fas fa-star"></i> ${s.experience || 0} XP
                                     </span>
                                 </td>
-                                <td class="py-2 text-right">
+                                <td class="text-right" style="width:60px;">
                                     <button onclick="deleteStudent(${s.id})" class="btn-icon" title="Удалить">
                                         <i class="fas fa-times"></i>
                                     </button>
@@ -1765,7 +1781,7 @@ async function loadStudents() {
 }
 
 async function deleteStudent(id) {
-    if (!confirm('Удалить?')) return;
+    if (!confirm('Удалить студента?')) return;
     await api(`/api/teacher/students/${id}`, { method: 'DELETE' });
     loadStudents();
     loadStats();
@@ -1785,199 +1801,46 @@ async function cleanupGroup(group) {
 }
 
 async function cleanupAll() {
-    if (!confirm('Удалить ВСЕХ?')) return;
-    if (!confirm('Точно?')) return;
+    if (!confirm('Удалить ВСЕХ студентов? Это действие НЕЛЬЗЯ отменить.')) return;
+    if (!confirm('ВЫ УВЕРЕНЫ? Все студенты, их опыт, фото и сессии будут удалены.')) return;
 
     await api('/api/teacher/students/cleanup', {
         method: 'POST',
-        body: JSON.stringify({ confirm: 'DELETE' })
+        body: JSON.stringify({ confirm: 'DELETE_ALL' })
     });
 
     loadStudents();
     loadStats();
 }
 
-// ============ ПРЕПОДАВАТЕЛЬ: МАТЕРИАЛЫ ============
+// ============ ПРЕПОДАВАТЕЛЬ: МАТЕРИАЛЫ (главное изменение) ============
 function renderTeacherMaterials() {
     return `
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
+        <div class="page-wrap fade-in">
             <div class="page-header">
                 <div class="page-header-icon">
                     <i class="fas fa-book"></i>
                 </div>
-                <div class="page-header-text">
+                <div class="page-header-text grow">
                     <h1>Учебные материалы</h1>
                     <p>Лекции и активности по группам</p>
                 </div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button onclick="openAddLectureModal()" class="btn btn-secondary">
+                        <i class="fas fa-book"></i> Добавить лекцию
+                    </button>
+                    <button onclick="openAddActivityModal()" class="btn btn-primary">
+                        <i class="fas fa-plus"></i> Добавить активность
+                    </button>
+                </div>
             </div>
 
-            <div class="grid lg:grid-cols-3 gap-6">
-                <div class="lg:col-span-2">
-                    <div id="teacherMaterialsContent" class="space-y-6">
-                        <div class="card p-8">
-                            <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
-                            <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
-                            <div class="skeleton skeleton-line" style="width:60%;"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="space-y-6">
-                    <div class="card">
-                        <div class="card-header">
-                            <h3 class="flex items-center gap-2">
-                                <i class="fas fa-book" style="color:var(--lav-500);"></i>
-                                Добавить лекцию
-                            </h3>
-                        </div>
-                        <div class="card-body">
-                            <form id="addLectureForm" class="space-y-4">
-                                <div class="form-group mb-0">
-                                    <label class="form-label">Группы:</label>
-                                    <div id="lecGroups" class="checkbox-group">
-                                        <label><input type="checkbox" value="3-1" class="form-checkbox lec-group-cb" /> 3.1</label>
-                                        <label><input type="checkbox" value="3-2" class="form-checkbox lec-group-cb" /> 3.2</label>
-                                        <label><input type="checkbox" value="4-1" class="form-checkbox lec-group-cb" /> 4.1</label>
-                                    </div>
-                                </div>
-
-                                <div class="form-group mb-0">
-                                    <label class="form-label">Название темы</label>
-                                    <input type="text" id="lecTitle" class="form-input"
-                                           placeholder="Например: История криптологии" required />
-                                </div>
-
-                                <div class="form-group mb-0">
-                                    <div class="flex justify-between items-center mb-1.5">
-                                        <label class="form-label" style="margin:0;">PDF из папки lectures</label>
-                                        <button type="button"
-                                                onclick="loadLectureFilesForSelect('lecFileName', '')"
-                                                class="btn btn-ghost btn-sm">
-                                            <i class="fas fa-sync-alt"></i>
-                                        </button>
-                                    </div>
-                                    <select id="lecFileName" class="form-select">
-                                        <option value="">-- Без файла (только текст) --</option>
-                                    </select>
-                                </div>
-
-                                <div class="form-group mb-0">
-                                    <label class="form-label">Текст лекции</label>
-                                    <textarea id="lecContent" class="form-textarea" rows="3"
-                                              placeholder="Описание или текст лекции"></textarea>
-                                </div>
-
-                                <button type="submit" class="btn btn-primary btn-block">
-                                    <i class="fas fa-plus"></i> Создать лекцию
-                                </button>
-                            </form>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-header">
-                            <h3 class="flex items-center gap-2">
-                                <i class="fas fa-tasks" style="color:var(--rose-500);"></i>
-                                Добавить активность
-                            </h3>
-                        </div>
-                        <div class="card-body">
-                            <form id="addActivityForm" class="space-y-4">
-                                <div class="form-group mb-0">
-                                    <label class="form-label">Группы:</label>
-                                    <div id="actGroups" class="checkbox-group">
-                                        <label><input type="checkbox" value="3-1" class="form-checkbox act-group-cb" /> 3.1</label>
-                                        <label><input type="checkbox" value="3-2" class="form-checkbox act-group-cb" /> 3.2</label>
-                                        <label><input type="checkbox" value="4-1" class="form-checkbox act-group-cb" /> 4.1</label>
-                                    </div>
-                                </div>
-
-                                <div class="form-group mb-0">
-                                    <label class="form-label">Тип активности</label>
-                                    <select id="actType" class="form-select" required onchange="handleActTypeChange()">
-                                        <option value="custom">Задача</option>
-                                        <option value="cipher">Шифр</option>
-                                        <option value="quiz">Квиз</option>
-                                        <option value="test">Тест</option>
-                                        <option value="game">Своя игра</option>
-                                    </select>
-                                </div>
-
-                                <div class="form-group mb-0">
-                                    <label class="form-label">Название</label>
-                                    <input type="text" id="actTitle" class="form-input"
-                                           placeholder="Название активности" required />
-                                </div>
-
-                                <div class="form-group mb-0">
-                                    <label class="form-label">Описание / условие</label>
-                                    <textarea id="actDesc" class="form-textarea" rows="3"
-                                              placeholder="Условие задачи или описание" required></textarea>
-                                </div>
-
-                                <div id="customAnswerContainer" class="form-group mb-0">
-                                    <label class="form-label">Правильный ответ (для задачи):</label>
-                                    <input type="text" id="actCorrectAnswer" class="form-input"
-                                           placeholder="Ответ, который должен ввести студент" />
-                                </div>
-
-                                <div class="form-group mb-0">
-                                    <div class="flex justify-between items-center mb-1.5">
-                                        <label class="form-label" style="margin:0;">Файл из папки tasks</label>
-                                        <button type="button"
-                                                onclick="loadTaskFilesForSelect('actServerFileName', '')"
-                                                class="btn btn-ghost btn-sm">
-                                            <i class="fas fa-sync-alt"></i>
-                                        </button>
-                                    </div>
-                                    <select id="actServerFileName" class="form-select">
-                                        <option value="">-- Не использовать --</option>
-                                    </select>
-                                </div>
-
-                                <div class="text-center text-xs text-mute">ИЛИ прикрепить файл с компьютера</div>
-
-                                <div class="rounded-xl p-4 text-center cursor-pointer relative"
-                                     style="border:2px dashed var(--line-strong);">
-                                    <input type="file" id="actFile"
-                                           class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                           onchange="handleFileSelect(this)" />
-                                    <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-1"></i>
-                                    <div class="text-xs text-mute" id="fileNameDisplay">
-                                        Нажмите или перетащите файл
-                                    </div>
-                                </div>
-
-                                <div id="quizTimeLimitContainer" class="hidden form-group mb-0">
-                                    <label class="form-label">Время на квиз (секунд):</label>
-                                    <input type="number" id="actTimeLimit" class="form-input"
-                                           value="300" min="30" max="3600" />
-                                </div>
-
-                                <div id="actQuestionsContainer"
-                                     class="hidden space-y-4 border-t pt-4"
-                                     style="border-color:var(--line);">
-                                    <div class="flex justify-between items-center">
-                                        <label class="form-label" style="margin:0;">Вопросы:</label>
-                                        <button type="button" onclick="addActQuestion()"
-                                                class="btn btn-secondary btn-sm">
-                                            <i class="fas fa-plus"></i> Добавить вопрос
-                                        </button>
-                                    </div>
-                                    <div id="actQuestionsList" class="space-y-3"></div>
-                                </div>
-
-                                <div class="form-group mb-0">
-                                    <label class="form-label">Опыт (XP):</label>
-                                    <input type="number" id="actXp" class="form-input"
-                                           value="10" min="1" max="100" required />
-                                </div>
-
-                                <button type="submit" class="btn btn-primary btn-block">
-                                    <i class="fas fa-plus"></i> Создать активность
-                                </button>
-                            </form>
-                        </div>
+            <div id="teacherMaterialsContent" class="space-y-6">
+                <div class="panel">
+                    <div class="panel-body">
+                        <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
+                        <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
+                        <div class="skeleton skeleton-line" style="width:60%;"></div>
                     </div>
                 </div>
             </div>
@@ -1985,8 +1848,248 @@ function renderTeacherMaterials() {
     `;
 }
 
+// ---- Модалка «Добавить лекцию» ----
+function openAddLectureModal() {
+    document.getElementById('addLectureModal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'addLectureModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) closeAddLectureModal()">
+            <div class="modal" style="max-width: 560px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+                             style="background:var(--lav-100); color:var(--lav-500);">
+                            <i class="fas fa-book"></i>
+                        </div>
+                        <h2 style="margin:0;">Добавить лекцию</h2>
+                    </div>
+                    <button type="button" class="btn-icon"
+                            onclick="closeAddLectureModal()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <form id="addLectureForm" class="flex flex-col overflow-hidden">
+                    <div class="modal-body space-y-4">
+                        <div class="form-group mb-0">
+                            <label class="form-label">Группы</label>
+                            <div id="lecGroups" class="checkbox-group">
+                                <label><input type="checkbox" value="3-1" class="form-checkbox lec-group-cb" /> 3.1</label>
+                                <label><input type="checkbox" value="3-2" class="form-checkbox lec-group-cb" /> 3.2</label>
+                                <label><input type="checkbox" value="4-1" class="form-checkbox lec-group-cb" /> 4.1</label>
+                            </div>
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <label class="form-label">Название темы</label>
+                            <input type="text" id="lecTitle" class="form-input"
+                                   placeholder="Например: История криптологии" required />
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <div class="flex justify-between items-center" style="margin-bottom: 8px;">
+                                <label class="form-label" style="margin:0;">PDF из папки lectures</label>
+                                <button type="button"
+                                        onclick="loadLectureFilesForSelect('lecFileName', '')"
+                                        class="btn btn-ghost btn-sm"
+                                        title="Обновить список">
+                                    <i class="fas fa-sync-alt"></i>
+                                </button>
+                            </div>
+                            <select id="lecFileName" class="form-select">
+                                <option value="">-- Без файла (только текст) --</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <label class="form-label">Текст лекции</label>
+                            <textarea id="lecContent" class="form-textarea" rows="4"
+                                      placeholder="Описание или текст лекции"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary"
+                                onclick="closeAddLectureModal()">
+                            Отмена
+                        </button>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-plus"></i> Создать лекцию
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+    loadLectureFilesForSelect('lecFileName', '');
+    setTimeout(() => document.getElementById('lecTitle')?.focus(), 50);
+}
+
+function closeAddLectureModal() {
+    document.getElementById('addLectureModal')?.remove();
+}
+
+// ---- Модалка «Добавить активность» ----
+function openAddActivityModal() {
+    document.getElementById('addActivityModal')?.remove();
+
+    _tempQuestions = [];
+    _selectedFileData = null;
+    _selectedFileName = null;
+    _selectedFileType = null;
+
+    const modal = document.createElement('div');
+    modal.id = 'addActivityModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) closeAddActivityModal()">
+            <div class="modal" style="max-width: 640px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+                             style="background:var(--rose-100); color:var(--rose-500);">
+                            <i class="fas fa-tasks"></i>
+                        </div>
+                        <h2 style="margin:0;">Добавить активность</h2>
+                    </div>
+                    <button type="button" class="btn-icon"
+                            onclick="closeAddActivityModal()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <form id="addActivityForm" class="flex flex-col overflow-hidden">
+                    <div class="modal-body space-y-4">
+                        <div class="form-group mb-0">
+                            <label class="form-label">Группы</label>
+                            <div id="actGroups" class="checkbox-group">
+                                <label><input type="checkbox" value="3-1" class="form-checkbox act-group-cb" /> 3.1</label>
+                                <label><input type="checkbox" value="3-2" class="form-checkbox act-group-cb" /> 3.2</label>
+                                <label><input type="checkbox" value="4-1" class="form-checkbox act-group-cb" /> 4.1</label>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="form-group mb-0">
+                                <label class="form-label">Тип активности</label>
+                                <select id="actType" class="form-select" required onchange="handleActTypeChange()">
+                                    <option value="custom">Задача</option>
+                                    <option value="cipher">Шифр</option>
+                                    <option value="quiz">Квиз</option>
+                                    <option value="test">Тест</option>
+                                    <option value="game">Своя игра</option>
+                                </select>
+                            </div>
+                            <div class="form-group mb-0">
+                                <label class="form-label">Опыт (XP)</label>
+                                <input type="number" id="actXp" class="form-input"
+                                       value="10" min="1" max="100" required />
+                            </div>
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <label class="form-label">Название</label>
+                            <input type="text" id="actTitle" class="form-input"
+                                   placeholder="Название активности" required />
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <label class="form-label">Описание / условие</label>
+                            <textarea id="actDesc" class="form-textarea" rows="3"
+                                      placeholder="Условие задачи или описание" required></textarea>
+                        </div>
+
+                        <div id="customAnswerContainer" class="form-group mb-0">
+                            <label class="form-label">Правильный ответ (для задачи)</label>
+                            <input type="text" id="actCorrectAnswer" class="form-input"
+                                   placeholder="Ответ, который должен ввести студент" />
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <div class="flex justify-between items-center" style="margin-bottom: 8px;">
+                                <label class="form-label" style="margin:0;">Файл из папки tasks</label>
+                                <button type="button"
+                                        onclick="loadTaskFilesForSelect('actServerFileName', '')"
+                                        class="btn btn-ghost btn-sm">
+                                    <i class="fas fa-sync-alt"></i>
+                                </button>
+                            </div>
+                            <select id="actServerFileName" class="form-select">
+                                <option value="">-- Не использовать --</option>
+                            </select>
+                        </div>
+
+                        <div class="text-center text-xs text-mute">— или —</div>
+
+                        <div class="rounded-2xl p-4 text-center cursor-pointer relative"
+                             style="border:2px dashed var(--line-strong); background: var(--cream-50);">
+                            <input type="file" id="actFile"
+                                   class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                   onchange="handleFileSelect(this)" />
+                            <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-1"></i>
+                            <div class="text-xs text-mute" id="fileNameDisplay">
+                                Нажмите, чтобы прикрепить файл с компьютера
+                            </div>
+                        </div>
+
+                        <div id="quizTimeLimitContainer" class="hidden form-group mb-0">
+                            <label class="form-label">Время на квиз (секунд)</label>
+                            <input type="number" id="actTimeLimit" class="form-input"
+                                   value="300" min="30" max="3600" />
+                        </div>
+
+                        <div id="actQuestionsContainer"
+                             class="hidden space-y-4 border-t pt-4"
+                             style="border-color:var(--line);">
+                            <div class="flex justify-between items-center">
+                                <label class="form-label" style="margin:0;">Вопросы</label>
+                                <button type="button" onclick="addActQuestion()"
+                                        class="btn btn-secondary btn-sm">
+                                    <i class="fas fa-plus"></i> Добавить вопрос
+                                </button>
+                            </div>
+                            <div id="actQuestionsList" class="space-y-3"></div>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary"
+                                onclick="closeAddActivityModal()">
+                            Отмена
+                        </button>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-plus"></i> Создать активность
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    loadTaskFilesForSelect('actServerFileName', '');
+    handleActTypeChange();
+    renderQuestionsList();
+
+    setTimeout(() => document.getElementById('actTitle')?.focus(), 50);
+}
+
+function closeAddActivityModal() {
+    document.getElementById('addActivityModal')?.remove();
+    _tempQuestions = [];
+    _selectedFileData = null;
+    _selectedFileName = null;
+    _selectedFileType = null;
+}
+
+// ---- Событие смены типа в форме добавления ----
 function handleActTypeChange() {
     const type = document.getElementById('actType')?.value;
+    const isQuiz = type === 'test' || type === 'quiz';
 
     const cbs = document.querySelectorAll('.act-group-cb');
     cbs.forEach(cb => {
@@ -2008,7 +2111,7 @@ function handleActTypeChange() {
     const ansContainer = document.getElementById('customAnswerContainer');
 
     if (qContainer) {
-        qContainer.classList.toggle('hidden', !(type === 'test' || type === 'quiz'));
+        qContainer.classList.toggle('hidden', !isQuiz);
     }
     if (tlContainer) {
         tlContainer.classList.toggle('hidden', type !== 'quiz');
@@ -2016,6 +2119,12 @@ function handleActTypeChange() {
     if (ansContainer) {
         ansContainer.classList.toggle('hidden', type !== 'custom');
     }
+
+    document.querySelectorAll(
+        '#actQuestionsList input, #actQuestionsList textarea'
+    ).forEach(el => {
+        el.disabled = !isQuiz;
+    });
 }
 
 // ===== Конструктор вопросов =====
@@ -2051,8 +2160,9 @@ function renderQuestionsList() {
 
     if (!_tempQuestions.length) {
         list.innerHTML = `
-            <div class="p-4 text-center text-sm text-mute rounded-xl"
+            <div class="p-5 text-center text-sm text-mute rounded-xl"
                  style="border:1px dashed var(--line-strong);">
+                <i class="fas fa-info-circle mr-1"></i>
                 Нажмите «Добавить вопрос», чтобы создать первый
             </div>
         `;
@@ -2159,15 +2269,39 @@ function updateTeacherSemesterOptions(prefix) {
 }
 
 async function loadTeacherMaterials() {
-    const [lecRes, actRes] = await Promise.all([
-        api('/api/lectures'),
-        api('/api/activities')
-    ]);
+    try {
+        const [lecRes, actRes] = await Promise.all([
+            api('/api/lectures'),
+            api('/api/activities')
+        ]);
 
-    _allLectures = lecRes.ok ? lecRes.data : [];
-    _allActivities = actRes.ok ? actRes.data : [];
+        if (lecRes.ok) _allLectures = lecRes.data;
+        if (actRes.ok) _allActivities = actRes.data;
 
-    renderTeacherMaterialsContent();
+        if (!lecRes.ok || !actRes.ok) {
+            console.error('Не удалось загрузить материалы', {
+                lectures: lecRes.status,
+                activities: actRes.status
+            });
+        }
+
+        renderTeacherMaterialsContent();
+    } catch (e) {
+        console.error('loadTeacherMaterials error:', e);
+        const c = document.getElementById('teacherMaterialsContent');
+        if (c) {
+            c.innerHTML = `
+                <div class="panel p-8 text-center" style="color:var(--coral-500);">
+                    <i class="fas fa-exclamation-triangle text-4xl mb-3"></i>
+                    <div class="font-bold text-lg mb-2">Ошибка загрузки материалов</div>
+                    <div class="text-sm text-mute mb-4">${escapeHtml(e.message || 'Неизвестная ошибка')}</div>
+                    <button onclick="loadTeacherMaterials()" class="btn btn-primary btn-sm">
+                        <i class="fas fa-sync-alt"></i> Повторить
+                    </button>
+                </div>
+            `;
+        }
+    }
 }
 
 function renderTeacherMaterialsContent() {
@@ -2190,36 +2324,46 @@ function renderTeacherMaterialsContent() {
         if (!lecs.length && !acts.length) return '';
 
         return `
-            <div class="card">
-                <div class="card-header">
-                    <h2 class="flex items-center gap-2 text-lg">
-                        <div class="w-8 h-8 rounded-lg flex items-center justify-center"
+            <div class="panel">
+                <div class="panel-header">
+                    <h2 class="flex items-center gap-3" style="margin:0; font-size: 1.15rem;">
+                        <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
                              style="background:var(--rose-100); color:var(--rose-500);">
                             <i class="fas fa-users text-sm"></i>
                         </div>
                         Группа ${group.replace('-', '.')}
                     </h2>
+                    <div class="flex gap-2 flex-wrap">
+                        <span class="chip">
+                            <i class="fas fa-book" style="color: var(--lav-500);"></i>
+                            ${lecs.length} лекц.
+                        </span>
+                        <span class="chip">
+                            <i class="fas fa-tasks" style="color: var(--rose-500);"></i>
+                            ${acts.length} активн.
+                        </span>
+                    </div>
                 </div>
-                <div class="card-body space-y-6">
+                <div class="panel-body space-y-6">
                     <div>
                         <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3 flex items-center gap-2">
-                            <i class="fas fa-book"></i> Лекции (${lecs.length})
+                            <i class="fas fa-book"></i> Лекции
                         </h3>
                         <div class="space-y-2">
                             ${lecs.length
                                 ? lecs.map(l => renderTeacherLectureItem(l)).join('')
-                                : '<p class="text-sm text-mute">Нет лекций</p>'}
+                                : '<p class="text-sm text-mute" style="margin:0;">Нет лекций</p>'}
                         </div>
                     </div>
 
                     <div>
                         <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3 flex items-center gap-2">
-                            <i class="fas fa-tasks"></i> Активности (${acts.length})
+                            <i class="fas fa-tasks"></i> Активности
                         </h3>
                         <div class="space-y-2">
                             ${acts.length
                                 ? acts.map(a => renderTeacherActivityItem(a)).join('')
-                                : '<p class="text-sm text-mute">Нет активностей</p>'}
+                                : '<p class="text-sm text-mute" style="margin:0;">Нет активностей</p>'}
                         </div>
                     </div>
                 </div>
@@ -2227,10 +2371,22 @@ function renderTeacherMaterialsContent() {
         `;
     }).filter(Boolean).join('');
 
+    const emptyCta = `
+        <div class="flex gap-2 justify-center flex-wrap">
+            <button onclick="openAddLectureModal()" class="btn btn-secondary">
+                <i class="fas fa-book"></i> Добавить лекцию
+            </button>
+            <button onclick="openAddActivityModal()" class="btn btn-primary">
+                <i class="fas fa-plus"></i> Добавить активность
+            </button>
+        </div>
+    `;
+
     c.innerHTML = groupsHtml || emptyState(
         'fa-folder-open',
         'Материалов пока нет',
-        'Создайте первую лекцию или активность в формах справа'
+        'Создайте первую лекцию или активность — материалы появятся здесь',
+        emptyCta
     );
 }
 
@@ -2241,19 +2397,19 @@ function renderTeacherLectureItem(l) {
         : { icon: 'fa-file-alt', color: 'text-mute' };
 
     return `
-        <div class="flex items-center gap-3 py-2.5 px-3 rounded-xl"
-             style="background:${!isVisible ? 'var(--cream-100)' : 'var(--white)'}; border:1px solid var(--line); opacity:${!isVisible ? 0.65 : 1};">
-            <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                 style="background:var(--lav-50); color:var(--lav-500);">
+        <div class="list-row" style="opacity:${!isVisible ? 0.65 : 1};">
+            <div class="icon-chip" style="background:var(--lav-50); color:var(--lav-500);">
                 <i class="fas ${fIcon.icon}"></i>
             </div>
 
-            <div class="flex-1 min-w-0">
+            <div class="grow">
                 <div class="font-semibold text-sm text-ink truncate">
                     ${escapeHtml(l.title)}
                 </div>
-                <div class="text-xs text-mute flex items-center gap-2">
-                    <span>${Number(l.course)}.${Number(l.semester)}</span>
+                <div class="text-xs text-mute flex items-center gap-2 mt-1">
+                    <span class="chip" style="padding: 2px 8px; font-size: 10px;">
+                        ${Number(l.course)}.${Number(l.semester)}
+                    </span>
                     ${!isVisible ? '<span class="badge badge-neutral">Скрыто</span>' : ''}
                 </div>
             </div>
@@ -2283,19 +2439,19 @@ function renderTeacherActivityItem(a) {
     const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
 
     return `
-        <div class="flex items-center gap-3 py-2.5 px-3 rounded-xl"
-             style="background:${(!isVisible || deleted) ? 'var(--cream-100)' : 'var(--white)'}; border:1px solid var(--line); opacity:${(!isVisible || deleted) ? 0.65 : 1};">
-            <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                 style="background:var(--rose-50); color:var(--rose-500);">
+        <div class="list-row" style="opacity:${(!isVisible || deleted) ? 0.65 : 1};">
+            <div class="icon-chip" style="background:var(--rose-50); color:var(--rose-500);">
                 <i class="fas ${cfg.icon}"></i>
             </div>
 
-            <div class="flex-1 min-w-0">
+            <div class="grow">
                 <div class="font-semibold text-sm text-ink truncate">
                     ${escapeHtml(a.title)}
                 </div>
-                <div class="text-xs text-mute flex items-center gap-2 flex-wrap">
-                    <span>${cfg.label}</span>
+                <div class="text-xs text-mute flex items-center gap-2 flex-wrap mt-1">
+                    <span class="chip" style="padding: 2px 8px; font-size: 10px;">
+                        ${cfg.label}
+                    </span>
                     <span class="badge badge-rose">
                         <i class="fas fa-star"></i> ${a.xp || 10} XP
                     </span>
@@ -2343,13 +2499,29 @@ async function toggleActivityVisibility(id, newVal) {
 
 async function deleteLecture(id) {
     if (!confirm('Удалить лекцию?')) return;
-    await api(`/api/teacher/lectures/${id}`, { method: 'DELETE' });
+
+    const res = await api(`/api/teacher/lectures/${id}`, { method: 'DELETE' });
+
+    if (!res.ok) {
+        console.error('deleteLecture failed:', res);
+        alert(res.data?.message || 'Не удалось удалить лекцию');
+        return;
+    }
+
     loadTeacherMaterials();
 }
 
 async function deleteActivity(id) {
-    if (!confirm('Скрыть/удалить активность? Опыт студентов сохранится.')) return;
-    await api(`/api/teacher/activities/${id}`, { method: 'DELETE' });
+    if (!confirm('Удалить активность? Студенты её больше не увидят. Опыт сохранится.')) return;
+
+    const res = await api(`/api/teacher/activities/${id}`, { method: 'DELETE' });
+
+    if (!res.ok) {
+        console.error('deleteActivity failed:', res);
+        alert(res.data?.message || 'Не удалось удалить активность');
+        return;
+    }
+
     loadTeacherMaterials();
 }
 
@@ -2365,9 +2537,15 @@ function openEditLectureModal(id) {
 
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
-            <div class="modal" style="max-width:520px;">
+            <div class="modal" style="max-width: 560px;">
                 <div class="modal-header">
-                    <h2>Редактировать лекцию</h2>
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+                             style="background:var(--lav-100); color:var(--lav-500);">
+                            <i class="fas fa-edit"></i>
+                        </div>
+                        <h2 style="margin:0;">Редактировать лекцию</h2>
+                    </div>
                     <button type="button" class="btn-icon"
                             onclick="document.getElementById('editLectureModal').remove()">
                         <i class="fas fa-times"></i>
@@ -2418,7 +2596,7 @@ function openEditLectureModal(id) {
                             Отмена
                         </button>
                         <button type="submit" class="btn btn-primary">
-                            Сохранить
+                            <i class="fas fa-save"></i> Сохранить
                         </button>
                     </div>
                 </form>
@@ -2436,9 +2614,7 @@ function openEditLectureModal(id) {
 
     loadLectureFilesForSelect('editLecFileName', lec.file_name || '');
 
-    document.getElementById('editLectureForm').addEventListener('submit', e =>
-        handleEditLecture(e, id)
-    );
+    document.getElementById('editLectureForm').dataset.editId = String(id);
 }
 
 function openEditActivityModal(id) {
@@ -2462,9 +2638,15 @@ function openEditActivityModal(id) {
 
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
-            <div class="modal" style="max-width:560px;">
+            <div class="modal" style="max-width: 640px;">
                 <div class="modal-header">
-                    <h2>Редактировать активность</h2>
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+                             style="background:var(--rose-100); color:var(--rose-500);">
+                            <i class="fas fa-edit"></i>
+                        </div>
+                        <h2 style="margin:0;">Редактировать активность</h2>
+                    </div>
                     <button type="button" class="btn-icon"
                             onclick="document.getElementById('editActivityModal').remove()">
                         <i class="fas fa-times"></i>
@@ -2491,16 +2673,24 @@ function openEditActivityModal(id) {
                             </div>
                         </div>
 
-                        <div class="form-group mb-0">
-                            <label class="form-label">Тип активности</label>
-                            <select id="editActType" class="form-select"
-                                    required onchange="handleEditActTypeChange()">
-                                <option value="custom">Задача</option>
-                                <option value="cipher">Шифр</option>
-                                <option value="quiz">Квиз</option>
-                                <option value="test">Тест</option>
-                                <option value="game">Своя игра</option>
-                            </select>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div class="form-group mb-0">
+                                <label class="form-label">Тип активности</label>
+                                <select id="editActType" class="form-select"
+                                        required onchange="handleEditActTypeChange()">
+                                    <option value="custom">Задача</option>
+                                    <option value="cipher">Шифр</option>
+                                    <option value="quiz">Квиз</option>
+                                    <option value="test">Тест</option>
+                                    <option value="game">Своя игра</option>
+                                </select>
+                            </div>
+                            <div class="form-group mb-0">
+                                <label class="form-label">Опыт (XP)</label>
+                                <input type="number" id="editActXp" class="form-input"
+                                       value="${act.xp || 10}"
+                                       min="1" max="100" required />
+                            </div>
                         </div>
 
                         <div class="form-group mb-0">
@@ -2520,13 +2710,15 @@ function openEditActivityModal(id) {
                         </div>
 
                         ${act.file_name ? `
-                        <div class="text-sm text-mute">
-                            Текущий файл:
+                        <div class="p-3 rounded-xl text-sm flex items-center gap-2"
+                             style="background: var(--cream-50); border: 1px solid var(--line);">
+                            <i class="fas fa-file text-mute"></i>
+                            <span class="text-mute">Текущий файл:</span>
                             <span class="font-semibold text-ink">${escapeHtml(act.file_name)}</span>
                         </div>` : ''}
 
                         <div class="form-group mb-0">
-                            <div class="flex justify-between items-center mb-1.5">
+                            <div class="flex justify-between items-center" style="margin-bottom: 8px;">
                                 <label class="form-label" style="margin:0;">Новый файл из папки tasks</label>
                                 <button type="button"
                                         onclick="loadTaskFilesForSelect('editActServerFileName', '')"
@@ -2539,8 +2731,8 @@ function openEditActivityModal(id) {
                             </select>
                         </div>
 
-                        <div class="rounded-xl p-4 text-center cursor-pointer relative"
-                             style="border:2px dashed var(--line-strong);">
+                        <div class="rounded-2xl p-4 text-center cursor-pointer relative"
+                             style="border:2px dashed var(--line-strong); background: var(--cream-50);">
                             <input type="file" id="editActFile"
                                    class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                                    onchange="handleEditActFileSelect(this)" />
@@ -2572,13 +2764,6 @@ function openEditActivityModal(id) {
                             </div>
                             <div id="editActQuestionsList" class="space-y-3"></div>
                         </div>
-
-                        <div class="form-group mb-0">
-                            <label class="form-label">Опыт (XP)</label>
-                            <input type="number" id="editActXp" class="form-input"
-                                   value="${act.xp || 10}"
-                                   min="1" max="100" required />
-                        </div>
                     </div>
 
                     <div class="modal-footer">
@@ -2587,7 +2772,7 @@ function openEditActivityModal(id) {
                             Отмена
                         </button>
                         <button type="submit" class="btn btn-primary">
-                            Сохранить
+                            <i class="fas fa-save"></i> Сохранить
                         </button>
                     </div>
                 </form>
@@ -2612,28 +2797,22 @@ function openEditActivityModal(id) {
     renderEditQuestionsList();
     loadTaskFilesForSelect('editActServerFileName', '');
 
-    document.getElementById('editActivityForm').addEventListener('submit', e =>
-        handleEditActivity(e, id)
-    );
+    document.getElementById('editActivityForm').dataset.editId = String(id);
 }
 
 function handleEditActTypeChange() {
     const type = document.getElementById('editActType')?.value;
+    const isQuiz = type === 'test' || type === 'quiz';
 
-    document.getElementById('editActQuestionsContainer')?.classList.toggle(
-        'hidden',
-        !(type === 'test' || type === 'quiz')
-    );
+    document.getElementById('editActQuestionsContainer')?.classList.toggle('hidden', !isQuiz);
+    document.getElementById('editQuizTimeLimitContainer')?.classList.toggle('hidden', type !== 'quiz');
+    document.getElementById('editCustomAnswerContainer')?.classList.toggle('hidden', type !== 'custom');
 
-    document.getElementById('editQuizTimeLimitContainer')?.classList.toggle(
-        'hidden',
-        type !== 'quiz'
-    );
-
-    document.getElementById('editCustomAnswerContainer')?.classList.toggle(
-        'hidden',
-        type !== 'custom'
-    );
+    document.querySelectorAll(
+        '#editActQuestionsList input, #editActQuestionsList textarea'
+    ).forEach(el => {
+        el.disabled = !isQuiz;
+    });
 }
 
 function addEditActQuestion() {
@@ -2668,7 +2847,7 @@ function renderEditQuestionsList() {
 
     if (!_editTempQuestions.length) {
         list.innerHTML = `
-            <div class="p-4 text-center text-sm text-mute rounded-xl"
+            <div class="p-5 text-center text-sm text-mute rounded-xl"
                  style="border:1px dashed var(--line-strong);">
                 Вопросов пока нет
             </div>
@@ -2921,12 +3100,12 @@ async function handleEditActivity(e, id) {
 // ============ ПРОВЕРКА РАБОТ ============
 function renderTeacherSubmissions() {
     return `
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 fade-in">
+        <div class="page-wrap fade-in" style="max-width: 960px;">
             <div class="page-header">
                 <div class="page-header-icon">
                     <i class="fas fa-camera"></i>
                 </div>
-                <div class="page-header-text flex-1">
+                <div class="page-header-text grow">
                     <h1>Проверка работ</h1>
                     <p>Фото решений задач от студентов</p>
                 </div>
@@ -2936,7 +3115,7 @@ function renderTeacherSubmissions() {
             </div>
 
             <div id="submissionsList" class="space-y-4">
-                <div class="card p-6">
+                <div class="panel p-6">
                     <div class="skeleton skeleton-line" style="width:30%;"></div>
                     <div class="skeleton skeleton-line mt-3" style="width:50%;"></div>
                 </div>
@@ -2952,8 +3131,9 @@ async function loadTeacherSubmissions() {
 
     if (!ok) {
         c.innerHTML = `
-            <div class="card p-8 text-center" style="color:var(--coral-500);">
-                Не удалось загрузить работы
+            <div class="panel p-8 text-center" style="color:var(--coral-500);">
+                <i class="fas fa-exclamation-triangle text-3xl mb-2"></i>
+                <div class="font-bold">Не удалось загрузить работы</div>
             </div>
         `;
         return;
@@ -2969,17 +3149,19 @@ async function loadTeacherSubmissions() {
     }
 
     c.innerHTML = data.submissions.map(s => `
-        <div class="card p-5 flex flex-col gap-4">
-            <div class="flex justify-between items-start flex-wrap gap-3">
+        <div class="panel p-5">
+            <div class="flex justify-between items-start flex-wrap gap-3 mb-4">
                 <div>
-                    <div class="font-bold text-ink text-lg flex items-center gap-2">
+                    <div class="font-bold text-ink text-lg flex items-center gap-2 flex-wrap">
                         ${escapeHtml(s.username)}
-                        ${s.checked ? '<span class="badge badge-mint"><i class="fas fa-check"></i> Проверено</span>' : '<span class="badge badge-rose">Ожидает проверки</span>'}
+                        ${s.checked
+                            ? '<span class="badge badge-mint"><i class="fas fa-check"></i> Проверено</span>'
+                            : '<span class="badge badge-rose">Ожидает проверки</span>'}
                     </div>
                     <div class="text-sm text-mute mt-1">
                         ${escapeHtml(s.title)} · группа ${s.course}.${s.semester}
                     </div>
-                    <div class="text-xs text-mute">
+                    <div class="text-xs text-mute mt-1">
                         Сдано: ${escapeHtml(formatDate(s.completed_at))}
                     </div>
                 </div>
@@ -3000,7 +3182,7 @@ async function loadTeacherSubmissions() {
                              onclick="openPhotoModal(this.src)" />
                     `).join('')}
                 </div>`
-                : '<div class="text-sm text-mute">Фото не прикреплены</div>'}
+                : '<div class="text-sm text-mute"><i class="fas fa-info-circle mr-1"></i>Фото не прикреплены</div>'}
         </div>
     `).join('');
 }
@@ -3044,7 +3226,6 @@ async function handleLogin(e) {
             };
             navigate('materials');
         } else {
-            // Преподаватель сразу попадает в учебные материалы
             navigate('teacher-materials');
         }
     } else {
@@ -3196,8 +3377,7 @@ async function handleAddLecture(e) {
         return;
     }
 
-    e.target.reset();
-    loadLectureFilesForSelect('lecFileName', '');
+    closeAddLectureModal();
     loadTeacherMaterials();
 }
 
@@ -3269,19 +3449,7 @@ async function handleAddActivity(e) {
         return;
     }
 
-    e.target.reset();
-    _selectedFileData = null;
-    _selectedFileName = null;
-    _selectedFileType = null;
-    _tempQuestions = [];
-
-    const fileDisplay = document.getElementById('fileNameDisplay');
-    if (fileDisplay) {
-        fileDisplay.textContent = 'Прикрепить файл с компьютера';
-    }
-
-    handleActTypeChange();
-    renderQuestionsList();
+    closeAddActivityModal();
     loadTeacherMaterials();
 }
 
@@ -3294,7 +3462,7 @@ function handleFileSelect(input) {
         _selectedFileName = null;
         _selectedFileType = null;
         if (display) {
-            display.textContent = 'Прикрепить файл с компьютера';
+            display.textContent = 'Нажмите, чтобы прикрепить файл с компьютера';
         }
         return;
     }
@@ -3362,6 +3530,8 @@ function logout() {
     }
 
     closeLectureModal();
+    closeAddLectureModal();
+    closeAddActivityModal();
     navigate('login');
 }
 
@@ -3445,33 +3615,10 @@ function renderApp() {
 
     app.innerHTML = renderHeader() + content;
 
-    // Обработчики форм
-    if (document.getElementById('loginForm')) {
-        document.getElementById('loginForm').addEventListener('submit', handleLogin);
-    }
-
-    if (document.getElementById('registerForm')) {
-        document.getElementById('registerForm').addEventListener('submit', handleRegister);
+    if (document.getElementById('registerCourse')) {
         document.getElementById('registerCourse').addEventListener('change', updateSemesterOptions);
     }
 
-    if (document.getElementById('changePasswordForm')) {
-        document.getElementById('changePasswordForm').addEventListener('submit', handleChangePassword);
-    }
-
-    if (document.getElementById('teacherPasswordForm')) {
-        document.getElementById('teacherPasswordForm').addEventListener('submit', handleTeacherPasswordChange);
-    }
-
-    if (document.getElementById('addLectureForm')) {
-        document.getElementById('addLectureForm').addEventListener('submit', handleAddLecture);
-    }
-
-    if (document.getElementById('addActivityForm')) {
-        document.getElementById('addActivityForm').addEventListener('submit', handleAddActivity);
-    }
-
-    // Загрузки страниц
     if (state.currentPage === 'teacher' && state.isAuthenticated) {
         loadTeacherHomeStats();
     }
@@ -3482,12 +3629,7 @@ function renderApp() {
     }
 
     if (state.currentPage === 'teacher-materials' && state.isAuthenticated) {
-        _tempQuestions = [];
-        renderQuestionsList();
         loadTeacherMaterials();
-        loadLectureFilesForSelect('lecFileName', '');
-        loadTaskFilesForSelect('actServerFileName', '');
-        handleActTypeChange();
     }
 
     if (state.currentPage === 'teacher-submissions' && state.isAuthenticated) {
@@ -3507,6 +3649,50 @@ function renderApp() {
     }
 }
 
+// ============ ГЛОБАЛЬНОЕ ДЕЛЕГИРОВАНИЕ SUBMIT ============
+document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form || !form.id) return;
+    if (e._cyberHandled) return;
+
+    const map = {
+        loginForm: handleLogin,
+        registerForm: handleRegister,
+        changePasswordForm: handleChangePassword,
+        teacherPasswordForm: handleTeacherPasswordChange,
+        addLectureForm: handleAddLecture,
+        addActivityForm: handleAddActivity
+    };
+
+    const handler = map[form.id];
+    if (handler) {
+        e._cyberHandled = true;
+        e.preventDefault();
+        handler(e);
+        return;
+    }
+
+    if (form.id === 'editLectureForm') {
+        const id = Number(form.dataset.editId);
+        if (id) {
+            e._cyberHandled = true;
+            e.preventDefault();
+            handleEditLecture(e, id);
+        }
+        return;
+    }
+
+    if (form.id === 'editActivityForm') {
+        const id = Number(form.dataset.editId);
+        if (id) {
+            e._cyberHandled = true;
+            e.preventDefault();
+            handleEditActivity(e, id);
+        }
+    }
+});
+
+// ============ АВТОРИЗАЦИЯ ============
 async function checkAuth() {
     try {
         let r = await fetch('/api/profile');
@@ -3542,6 +3728,8 @@ async function checkAuth() {
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
         closeLectureModal();
+        closeAddLectureModal();
+        closeAddActivityModal();
         document.getElementById('editLectureModal')?.remove();
         document.getElementById('editActivityModal')?.remove();
         document.getElementById('photoModal')?.remove();
@@ -3560,7 +3748,6 @@ window.onload = async function () {
     };
 
     if (isAuth) {
-        // Преподаватель при входе попадает в материалы, а не в кабинет
         navigate(state.role === 'teacher' ? 'teacher-materials' : 'materials');
     } else {
         navigate('login');
