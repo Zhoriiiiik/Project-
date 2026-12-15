@@ -619,7 +619,14 @@ app.get(
             sql += ' WHERE ' + conditions.join(' AND ');
         }
 
-        sql += ' ORDER BY title COLLATE NOCASE ASC';
+        // Сортировка: сначала заголовки с числом (1, 2, 10, ...),
+        // затем остальные — по алфавиту
+        sql += `
+            ORDER BY
+                CASE WHEN CAST(title AS INTEGER) = 0 THEN 1 ELSE 0 END,
+                CAST(title AS INTEGER) ASC,
+                title COLLATE NOCASE ASC
+        `;
 
         const { rows } = await db.execute({ sql, args });
         res.json(rows);
@@ -845,7 +852,14 @@ app.get(
             sql += ' WHERE ' + conditions.join(' AND ');
         }
 
-        sql += ' ORDER BY a.title COLLATE NOCASE ASC';
+        // Сортировка: сначала заголовки с числом (1, 2, 10, ...),
+        // затем остальные — по алфавиту
+        sql += `
+            ORDER BY
+                CASE WHEN CAST(a.title AS INTEGER) = 0 THEN 1 ELSE 0 END,
+                CAST(a.title AS INTEGER) ASC,
+                a.title COLLATE NOCASE ASC
+        `;
 
         const { rows } = await db.execute({ sql, args });
         let result = rows;
