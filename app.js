@@ -17,7 +17,9 @@ let state = {
     userMeta: null,
     experience: 0,
     activityId: null,
-    activityFilter: 'all'
+    activityFilter: 'all',
+    journalLessons: [],
+    journalGroup: '3-1'
 };
 
 let _allActivities = [];
@@ -38,6 +40,11 @@ let _editActFileType = null;
 let quizTimerInterval = null;
 let quizTimeLeft = 0;
 
+// Состояние календаря выбора дат занятий
+let _calViewYear = new Date().getFullYear();
+let _calViewMonth = new Date().getMonth();
+let _calSelectedDates = new Set();
+
 // ============ ВСПОМОГАТЕЛЬНЫЕ ============
 function escapeHtml(str) {
     if (!str) return '';
@@ -53,7 +60,10 @@ function escapeHtml(str) {
 function formatDate(dateStr) {
     if (!dateStr) return '';
     try {
-        const d = new Date(dateStr.replace(' ', 'T') + 'Z');
+        const normalized = dateStr.length === 10
+            ? dateStr + 'T00:00:00Z'
+            : dateStr.replace(' ', 'T') + 'Z';
+        const d = new Date(normalized);
         return d.toLocaleString('ru-RU', {
             day: '2-digit', month: '2-digit', year: 'numeric',
             hour: '2-digit', minute: '2-digit'
@@ -61,10 +71,23 @@ function formatDate(dateStr) {
     } catch (e) { return dateStr; }
 }
 
+function formatLessonDate(dateStr) {
+    if (!dateStr) return '';
+    const [y, m, d] = String(dateStr).split('-');
+    if (!y || !m || !d) return dateStr;
+    return `${d}.${m}.${y}`;
+}
+
 function formatTime(sec) {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+function todayISO() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 async function api(path, opts = {}) {
@@ -96,6 +119,11 @@ const TYPE_CONFIG = {
     game:   { label: 'Своя игра', icon: 'fa-dice', bg: 'bg-sand-200', border: 'border-sand-300', text: 'text-ink', iconBg: 'bg-sand-300', badge: 'badge-neutral' },
     test:   { label: 'Тест',   icon: 'fa-square-check', bg: 'bg-peach-100', border: 'border-peach-300', text: 'text-peach-700', iconBg: 'bg-peach-200', badge: 'badge-mint' }
 };
+
+const MONTH_NAMES_RU = [
+    'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+    'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'
+];
 
 function skeletonCards(count = 4, aspect = 'aspect-square') {
     return Array.from({ length: count }).map(() => `
@@ -265,6 +293,11 @@ function renderLoginPage() {
     `;
 }
 
+function switchLoginRole(role) {
+    state.loginRole = role;
+    render();
+}
+
 // ============ РЕГИСТРАЦИЯ ============
 function renderRegisterPage() {
     return `
@@ -311,7 +344,8 @@ function renderRegisterPage() {
                         <div class="grid grid-cols-2 gap-3">
                             <div class="form-group mb-0">
                                 <label class="form-label">Курс</label>
-                                <select id="registerCourse" class="form-select" required>
+                                <select id="registerCourse" class="form-select" required
+                                        onchange="updateRegisterSemesterOptions()">
                                     <option value="">Выбери</option>
                                     <option value="3">3</option>
                                     <option value="4">4</option>
@@ -355,6 +389,20 @@ function renderRegisterPage() {
             </div>
         </div>
     `;
+}
+
+function updateRegisterSemesterOptions() {
+    const course = document.getElementById('registerCourse')?.value;
+    const sem = document.getElementById('registerSemester');
+    if (!sem) return;
+
+    if (course === '3') {
+        sem.innerHTML = '<option value="1">1 семестр</option><option value="2">2 семестр</option>';
+    } else if (course === '4') {
+        sem.innerHTML = '<option value="1">1 семестр</option>';
+    } else {
+        sem.innerHTML = '<option value="">Сначала курс</option>';
+    }
 }
 
 // ============ ПРОФИЛЬ СТУДЕНТА ============
@@ -494,14 +542,14 @@ async function loadStudentJournal() {
                     <tbody>
                         ${entries.map(e => `
                             <tr>
-                                <td class="text-xs text-mute">${escapeHtml(formatDate(e.created_at))}</td>
+                                <td class="text-xs text-mute">${escapeHtml(formatLessonDate(e.lesson_date || e.created_at))}</td>
                                 <td>
-                                    <span class="badge ${e.type === 'visit' ? 'badge-mint' : 'badge-rose'}">
-                                        ${e.points > 0 ? '+' : ''}${e.points}
+                                    <span class="badge ${e.type === 'visit' ? 'badge-mint' : e.type === 'absent' ? 'badge-neutral' : 'badge-rose'}">
+                                        ${e.type === 'absent' ? 'н' : `${e.points > 0 ? '+' : ''}${e.points}`}
                                     </span>
                                 </td>
                                 <td class="text-xs text-mute">
-                                    ${e.type === 'visit' ? 'Посещение' : 'Активность'}
+                                    ${e.type === 'visit' ? 'Посещение' : e.type === 'absent' ? 'Пропуск' : 'Активность'}
                                 </td>
                                 <td>${escapeHtml(e.comment || '—')}</td>
                             </tr>
@@ -1388,7 +1436,7 @@ async function loadTeacherHomeStats() {
         </div>`;
 }
 
-// ============ ЖУРНАЛ (преподаватель) ============
+// ============ ЖУРНАЛ (преподаватель) — НОВЫЙ ФОРМАТ ============
 function renderTeacherStudents() {
     const groups = ['3-1', '3-2', '4-1'];
     const activeGroup = state.teacherGroupFilter || '3-1';
@@ -1409,11 +1457,16 @@ function renderTeacherStudents() {
                 </div>
                 <div class="page-header-text grow">
                     <h1>Журнал</h1>
-                    <p>Посещения, баллы и оценка по группам</p>
+                    <p>Даты занятий и отметки студентов</p>
                 </div>
-                <button onclick="navigate('teacher-materials')" class="btn btn-secondary btn-sm">
-                    <i class="fas fa-book"></i> К материалам
-                </button>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button onclick="openAddLessonDatesModal()" class="btn btn-primary btn-sm">
+                        <i class="fas fa-calendar-plus"></i> Добавить даты занятий
+                    </button>
+                    <button onclick="navigate('teacher-materials')" class="btn btn-secondary btn-sm">
+                        <i class="fas fa-book"></i> К материалам
+                    </button>
+                </div>
             </div>
 
             <div class="flex gap-2 mb-6 flex-wrap">${tabsHtml}</div>
@@ -1431,6 +1484,7 @@ function renderTeacherStudents() {
 
 function setJournalGroup(group) {
     state.teacherGroupFilter = group;
+    state.journalGroup = group;
     document.querySelectorAll('.journal-group-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.group === group);
     });
@@ -1440,6 +1494,7 @@ function setJournalGroup(group) {
 async function loadJournal(group) {
     const c = document.getElementById('journalContent');
     if (!c) return;
+    state.journalGroup = group;
 
     const { ok, data } = await api(`/api/teacher/journal/${group}`);
     if (!ok) {
@@ -1452,6 +1507,7 @@ async function loadJournal(group) {
     }
 
     _journalStudents = data.students || [];
+    state.journalLessons = Array.isArray(data.lessons) ? data.lessons.slice().sort() : [];
     renderJournalTable(group);
 }
 
@@ -1459,14 +1515,134 @@ function renderJournalTable(group) {
     const c = document.getElementById('journalContent');
     if (!c) return;
 
-    if (!_journalStudents.length) {
+    const lessons = state.journalLessons || [];
+    const sorted = [..._journalStudents].sort((a, b) =>
+        String(a.username || '').localeCompare(String(b.username || ''), 'ru', { sensitivity: 'base' })
+    );
+
+    // Группируем даты по месяцам
+    const monthGroups = [];
+    for (const dateStr of lessons) {
+        const [y, m] = dateStr.split('-').map(Number);
+        const key = `${y}-${String(m).padStart(2, '0')}`;
+        let grp = monthGroups.find(g => g.key === key);
+        if (!grp) {
+            grp = {
+                key,
+                year: y,
+                month: m,
+                title: `${MONTH_NAMES_RU[m - 1]} ${y}`,
+                dates: []
+            };
+            monthGroups.push(grp);
+        }
+        grp.dates.push(dateStr);
+    }
+
+    if (!lessons.length && !sorted.length) {
         c.innerHTML = emptyState('fa-user-slash', 'Студентов нет', 'В этой группе пока никого нет');
         return;
     }
 
-    const sorted = [..._journalStudents].sort((a, b) =>
-        String(a.username || '').localeCompare(String(b.username || ''), 'ru', { sensitivity: 'base' })
-    );
+    const monthHeaders = monthGroups.map(g =>
+        `<th colspan="${g.dates.length}" class="journal-month-th">${g.title}</th>`
+    ).join('');
+
+    const dateHeaders = monthGroups.map(g =>
+        g.dates.map(d => {
+            const day = d.slice(8, 10);
+            return `
+                <th class="journal-date-th" title="${formatLessonDate(d)}">
+                    <span>${day}</span>
+                    <button type="button"
+                            class="journal-del-date"
+                            onclick="deleteLessonDate('${group}', '${d}')"
+                            title="Удалить колонку ${formatLessonDate(d)}">×</button>
+                </th>`;
+        }).join('')
+    ).join('');
+
+    const rowsHtml = sorted.map((s, i) => {
+        const entriesByDate = {};
+        for (const e of (s.entries || [])) {
+            const d = e.lesson_date || (e.created_at ? String(e.created_at).slice(0, 10) : null);
+            if (d) entriesByDate[d] = e;
+        }
+
+        const cellsHtml = monthGroups.map(g =>
+            g.dates.map(d => {
+                const entry = entriesByDate[d];
+                let content = '';
+                let cls = 'journal-cell';
+                let titleText = `${s.username} · ${formatLessonDate(d)}`;
+
+                if (entry) {
+                    const isAbsent = entry.type === 'absent' || (Number(entry.points) === 0 && entry.comment === 'н');
+                    if (isAbsent) {
+                        content = '<span class="journal-mark-absent">н</span>';
+                        cls += ' has-mark absent';
+                    } else {
+                        content = `<span class="journal-mark">${entry.points}</span>`;
+                        cls += ' has-mark';
+                    }
+                } else {
+                    content = '<span class="journal-mark-empty">·</span>';
+                }
+
+                const safeUsername = escapeHtml(s.username).replace(/'/g, "\\'");
+                const entryId = entry ? Number(entry.id) : '';
+                return `
+                    <td class="${cls}" title="${titleText}"
+                        onclick="openMarkModal(${s.id}, '${safeUsername}', '${d}', ${entryId || 'null'})">
+                        ${content}
+                    </td>`;
+            }).join('')
+        ).join('');
+
+        return `
+            <tr>
+                <td class="journal-col-num">${i + 1}</td>
+                <td class="journal-col-name">
+                    <button type="button" class="journal-student-btn"
+                            onclick="openStudentActivityModal(${s.id})"
+                            title="Подробная активность студента">
+                        ${escapeHtml(s.username)}
+                    </button>
+                </td>
+                ${cellsHtml}
+            </tr>`;
+    }).join('');
+
+    const tableHtml = lessons.length
+        ? `
+            <div class="journal-wrap">
+                <table class="journal-table">
+                    <thead>
+                        <tr class="journal-head-top">
+                            <th rowspan="2" class="journal-col-num">№</th>
+                            <th rowspan="2" class="journal-col-name">Фамилия, имя обучающегося</th>
+                            ${monthHeaders}
+                        </tr>
+                        <tr class="journal-head-dates">
+                            ${dateHeaders}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rowsHtml || `<tr><td colspan="${2 + lessons.length}" class="text-mute text-center" style="padding:24px;">Студентов нет</td></tr>`}
+                    </tbody>
+                </table>
+            </div>`
+        : `
+            <div class="p-8 text-center">
+                ${emptyState(
+                    'fa-calendar-plus',
+                    'Даты занятий ещё не добавлены',
+                    'Нажмите «Добавить даты занятий», выберите дни в календаре — появятся колонки для выставления отметок.',
+                    `<button onclick="openAddLessonDatesModal()" class="btn btn-primary">
+                        <i class="fas fa-calendar-plus"></i> Добавить даты занятий
+                    </button>`
+                )}
+            </div>`;
 
     c.innerHTML = `
         <div class="panel">
@@ -1475,7 +1651,10 @@ function renderJournalTable(group) {
                     <i class="fas fa-clipboard-list mr-2"></i>
                     Группа ${group.replace('-', '.')}
                 </h2>
-                <div class="flex gap-2">
+                <div class="flex gap-2 flex-wrap">
+                    <button onclick="openAddLessonDatesModal()" class="btn btn-primary btn-sm">
+                        <i class="fas fa-calendar-plus"></i> Даты занятий
+                    </button>
                     <button onclick="loadJournal('${group}')" class="btn btn-secondary btn-sm">
                         <i class="fas fa-sync-alt"></i> Обновить
                     </button>
@@ -1484,191 +1663,388 @@ function renderJournalTable(group) {
                     </button>
                 </div>
             </div>
-            <div class="panel-body">
-                <div class="overflow-x-auto">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th style="width:40px;">№</th>
-                                <th>Студент</th>
-                                <th style="width:120px;">Посещения</th>
-                                <th style="width:120px;">Активности</th>
-                                <th style="width:90px;">Итого</th>
-                                <th style="width:80px;">Оценка</th>
-                                <th style="width:140px;"></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${sorted.map((s, i) => {
-                                const entries = s.entries || [];
-                                const visitsCount = entries.filter(e => e.type === 'visit').length;
-                                const activitiesPoints = entries
-                                    .filter(e => e.type === 'activity')
-                                    .reduce((sum, e) => sum + Number(e.points || 0), 0);
-
-                                return `
-                                    <tr>
-                                        <td class="text-mute text-xs">${i + 1}</td>
-                                        <td>
-                                            <button onclick="openStudentActivityModal(${s.id})"
-                                                    class="text-left font-semibold flex items-center gap-2"
-                                                    style="background:transparent; border:none; cursor:pointer; color:var(--ink); padding:0;">
-                                                ${escapeHtml(s.username)}
-                                                <i class="fas fa-external-link-alt" style="font-size:11px; color:var(--mute);"></i>
-                                            </button>
-                                        </td>
-                                        <td>
-                                            <span class="badge badge-mint">
-                                                <i class="fas fa-check"></i> ${visitsCount}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <span class="badge badge-rose">
-                                                <i class="fas fa-star"></i> ${activitiesPoints}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <span class="font-extrabold" style="color: var(--rose-600); font-size: 1.1rem;">
-                                                ${s.total_points}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <span class="badge badge-lav" style="font-size: 13px; padding: 6px 12px;">
-                                                ${s.grade}
-                                            </span>
-                                        </td>
-                                        <td class="text-right">
-                                            <div class="flex gap-1 justify-end">
-                                                <button onclick="addVisit(${s.id})"
-                                                        class="btn btn-sm btn-secondary"
-                                                        title="+1 за посещение">
-                                                    <i class="fas fa-check"></i> +1
-                                                </button>
-                                                <button onclick="openAddPointsModal(${s.id})"
-                                                        class="btn btn-sm btn-primary"
-                                                        title="Добавить баллы">
-                                                    <i class="fas fa-plus"></i>
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>`;
-                            }).join('')}
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="text-xs text-mute mt-4">
-                    Итог = посещения + активности. Оценка = min(10, round(Итог / 10)).
-                </div>
+            <div class="panel-body" style="padding: 0;">
+                ${tableHtml}
             </div>
         </div>
     `;
 }
 
-async function addVisit(studentId) {
-    const res = await api('/api/teacher/journal', {
-        method: 'POST',
-        body: JSON.stringify({ studentId, points: 1, type: 'visit' })
-    });
-    if (!res.ok) {
-        alert(res.data?.message || 'Ошибка');
-        return;
-    }
-    await loadJournal(state.teacherGroupFilter);
-}
-
-function openAddPointsModal(studentId) {
-    document.getElementById('addPointsModal')?.remove();
+// ---- Выставление отметки в ячейку ----
+function openMarkModal(studentId, studentName, lessonDate, entryId) {
+    document.getElementById('markModal')?.remove();
 
     const modal = document.createElement('div');
-    modal.id = 'addPointsModal';
+    modal.id = 'markModal';
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
-            <div class="modal" style="max-width: 440px;">
+            <div class="modal" style="max-width: 460px;">
                 <div class="modal-header">
                     <div class="flex items-center gap-3">
                         <div class="w-10 h-10 rounded-xl flex items-center justify-center"
                              style="background:var(--rose-100); color:var(--rose-500);">
-                            <i class="fas fa-plus"></i>
+                            <i class="fas fa-pen"></i>
                         </div>
-                        <h2 style="margin:0;">Добавить баллы</h2>
+                        <div class="min-w-0">
+                            <h2 style="margin:0; font-size:1.1rem;">Отметка</h2>
+                            <div class="text-xs text-mute truncate">${escapeHtml(studentName)} · ${formatLessonDate(lessonDate)}</div>
+                        </div>
                     </div>
                     <button type="button" class="btn-icon"
-                            onclick="document.getElementById('addPointsModal').remove()">
+                            onclick="document.getElementById('markModal').remove()">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
 
-                <form id="addPointsForm" class="flex flex-col overflow-hidden">
-                    <div class="modal-body space-y-4">
-                        <input type="hidden" id="addPointsStudentId" value="${studentId}" />
+                <div class="modal-body space-y-4">
+                    <div>
+                        <label class="form-label">Балл / оценка</label>
+                        <input type="number" id="markValueInput" class="form-input"
+                               placeholder="Например: 5, 8, 10" min="-999" max="999" />
+                    </div>
 
-                        <div class="form-group mb-0">
-                            <label class="form-label">Баллы</label>
-                            <input type="number" id="addPointsValue" class="form-input"
-                                   value="1" min="1" max="999" required />
-                        </div>
-
-                        <div class="form-group mb-0">
-                            <label class="form-label">Комментарий (необязательно)</label>
-                            <input type="text" id="addPointsComment" class="form-input"
-                                   placeholder="Например: задача №5, тест, активность" />
+                    <div>
+                        <div class="form-label">Быстрый выбор</div>
+                        <div class="flex flex-wrap gap-2">
+                            ${[1,2,3,4,5,6,7,8,9,10].map(n => `
+                                <button type="button" onclick="setMarkInput(${n})"
+                                        class="btn btn-secondary btn-sm" style="min-width:38px;">
+                                    ${n}
+                                </button>
+                            `).join('')}
                         </div>
                     </div>
 
-                    <div class="modal-footer">
+                    <div>
+                        <label class="form-label">Комментарий (необязательно)</label>
+                        <input type="text" id="markCommentInput" class="form-input"
+                               placeholder="Например: работа на уроке, ответ у доски" />
+                    </div>
+                </div>
+
+                <div class="modal-footer" style="justify-content: space-between;">
+                    <div>
+                        <button type="button" onclick="saveMark(${studentId}, '${lessonDate}', 'absent')"
+                                class="btn btn-secondary"
+                                title="Отметить пропуск буквой «н»">
+                            <i class="fas fa-user-slash"></i> Н (пропуск)
+                        </button>
+                        ${entryId ? `
+                        <button type="button" onclick="deleteMarkEntry(${entryId}, ${studentId})"
+                                class="btn btn-danger">
+                            <i class="fas fa-trash"></i>
+                        </button>` : ''}
+                    </div>
+                    <div class="flex gap-2">
                         <button type="button" class="btn btn-secondary"
-                                onclick="document.getElementById('addPointsModal').remove()">
+                                onclick="document.getElementById('markModal').remove()">
                             Отмена
                         </button>
-                        <button type="submit" class="btn btn-primary">
-                            <i class="fas fa-plus"></i> Добавить
+                        <button type="button" onclick="saveMarkFromInput(${studentId}, '${lessonDate}')"
+                                class="btn btn-primary">
+                            <i class="fas fa-save"></i> Сохранить
                         </button>
                     </div>
-                </form>
+                </div>
             </div>
         </div>
     `;
 
     document.body.appendChild(modal);
-    setTimeout(() => document.getElementById('addPointsValue')?.focus(), 50);
+    setTimeout(() => document.getElementById('markValueInput')?.focus(), 50);
 }
 
-async function submitAddPoints(e) {
-    e.preventDefault();
+function setMarkInput(val) {
+    const inp = document.getElementById('markValueInput');
+    if (inp) inp.value = val;
+}
 
-    const studentId = Number(document.getElementById('addPointsStudentId').value);
-    const points = Number(document.getElementById('addPointsValue').value);
-    const comment = document.getElementById('addPointsComment').value.trim();
-
-    if (!points || points === 0) {
-        alert('Введите число баллов (не 0)');
+async function saveMarkFromInput(studentId, lessonDate) {
+    const inp = document.getElementById('markValueInput');
+    const commentInp = document.getElementById('markCommentInput');
+    const val = inp ? inp.value.trim() : '';
+    if (!val || isNaN(Number(val))) {
+        alert('Введите число (или нажмите «Н» для пропуска)');
         return;
+    }
+    const points = Number(val);
+    const comment = commentInp ? commentInp.value.trim() : '';
+
+    await saveMark(studentId, lessonDate, 'grade', points, comment);
+}
+
+async function saveMark(studentId, lessonDate, type, pointsOverride, commentOverride) {
+    let points = pointsOverride;
+    let comment = commentOverride;
+
+    if (type === 'absent') {
+        points = 0;
+        comment = 'н';
     }
 
     const res = await api('/api/teacher/journal', {
         method: 'POST',
         body: JSON.stringify({
             studentId,
+            lesson_date: lessonDate,
             points,
-            comment: comment || null,
-            type: 'activity'
+            type,
+            comment: comment || null
         })
     });
 
     if (!res.ok) {
-        alert(res.data?.message || 'Ошибка');
+        alert(res.data?.message || 'Ошибка сохранения');
         return;
     }
 
-    document.getElementById('addPointsModal').remove();
-    await loadJournal(state.teacherGroupFilter);
-
-    if (document.getElementById('studentActivityModal')) {
-        await loadStudentActivity(studentId);
-    }
+    document.getElementById('markModal')?.remove();
+    await loadJournal(state.journalGroup);
 }
 
+async function deleteMarkEntry(entryId, studentId) {
+    const res = await api(`/api/teacher/journal/${entryId}`, { method: 'DELETE' });
+    if (!res.ok) {
+        alert('Не удалось удалить отметку');
+        return;
+    }
+    document.getElementById('markModal')?.remove();
+    await loadJournal(state.journalGroup);
+}
+
+// ---- Календарь добавления нескольких дат занятий ----
+function openAddLessonDatesModal() {
+    document.getElementById('addLessonDatesModal')?.remove();
+
+    const now = new Date();
+    _calViewYear = now.getFullYear();
+    _calViewMonth = now.getMonth();
+    _calSelectedDates = new Set();
+
+    const modal = document.createElement('div');
+    modal.id = 'addLessonDatesModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) closeAddLessonDatesModal()">
+            <div class="modal" style="max-width: 520px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+                             style="background:var(--lav-100); color:var(--lav-500);">
+                            <i class="fas fa-calendar-plus"></i>
+                        </div>
+                        <h2 style="margin:0;">Даты занятий</h2>
+                    </div>
+                    <button type="button" class="btn-icon" onclick="closeAddLessonDatesModal()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <div class="modal-body space-y-4">
+                    <div class="text-xs text-mute">
+                        Нажимайте на дни в календаре, чтобы выбрать сразу несколько занятий.
+                        Уже добавленные даты отмечены серым.
+                    </div>
+
+                    <div id="calRoot"></div>
+
+                    <div class="pt-3" style="border-top:1px solid var(--line);">
+                        <label class="form-label">Или вручную:</label>
+                        <div class="flex gap-2">
+                            <input type="date" id="manualLessonDate" class="form-input" />
+                            <button type="button" class="btn btn-secondary" onclick="addManualDateToSelection()">
+                                <i class="fas fa-plus"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="text-xs font-bold uppercase tracking-wider text-mute mb-2">
+                            Выбрано дат: <span id="calSelectedCount">0</span>
+                        </div>
+                        <div id="calSelectedList" class="flex flex-wrap gap-2"></div>
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="closeAddLessonDatesModal()">
+                        Отмена
+                    </button>
+                    <button type="button" class="btn btn-primary" onclick="submitLessonDates()">
+                        <i class="fas fa-check"></i> Внести даты
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+    renderCalendar();
+    updateSelectedDatesUI();
+}
+
+function closeAddLessonDatesModal() {
+    document.getElementById('addLessonDatesModal')?.remove();
+}
+
+function renderCalendar() {
+    const root = document.getElementById('calRoot');
+    if (!root) return;
+
+    const year = _calViewYear;
+    const month = _calViewMonth;
+
+    const firstDay = new Date(year, month, 1);
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    // Понедельник = 0, Воскресенье = 6
+    const startWeekday = (firstDay.getDay() + 6) % 7;
+
+    const existingSet = new Set(state.journalLessons || []);
+
+    const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+
+    let cellsHtml = '';
+    for (let i = 0; i < startWeekday; i++) {
+        cellsHtml += `<div class="cal-cell empty"></div>`;
+    }
+    for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const isExisting = existingSet.has(iso);
+        const isSelected = _calSelectedDates.has(iso);
+
+        let cls = 'cal-cell';
+        if (isExisting) cls += ' existing';
+        else if (isSelected) cls += ' selected';
+
+        cellsHtml += `
+            <button type="button"
+                    class="${cls}"
+                    ${isExisting ? 'disabled title="Уже добавлена"' : `onclick="toggleCalDate('${iso}')"`}>
+                <span>${d}</span>
+            </button>`;
+    }
+
+    root.innerHTML = `
+        <div class="cal-header">
+            <button type="button" class="btn-icon" onclick="changeCalMonth(-1)">
+                <i class="fas fa-chevron-left"></i>
+            </button>
+            <div class="font-bold text-ink">${MONTH_NAMES_RU[month]} ${year}</div>
+            <button type="button" class="btn-icon" onclick="changeCalMonth(1)">
+                <i class="fas fa-chevron-right"></i>
+            </button>
+        </div>
+        <div class="cal-grid cal-weekdays">
+            ${weekdays.map(w => `<div class="cal-weekday">${w}</div>`).join('')}
+        </div>
+        <div class="cal-grid">
+            ${cellsHtml}
+        </div>
+    `;
+}
+
+function changeCalMonth(delta) {
+    let m = _calViewMonth + delta;
+    let y = _calViewYear;
+    if (m < 0) { m = 11; y--; }
+    if (m > 11) { m = 0; y++; }
+    _calViewMonth = m;
+    _calViewYear = y;
+    renderCalendar();
+}
+
+function toggleCalDate(iso) {
+    if (_calSelectedDates.has(iso)) _calSelectedDates.delete(iso);
+    else _calSelectedDates.add(iso);
+    renderCalendar();
+    updateSelectedDatesUI();
+}
+
+function addManualDateToSelection() {
+    const inp = document.getElementById('manualLessonDate');
+    if (!inp || !inp.value) return;
+    const iso = inp.value;
+    const existingSet = new Set(state.journalLessons || []);
+    if (existingSet.has(iso)) {
+        alert('Эта дата уже добавлена');
+        return;
+    }
+    _calSelectedDates.add(iso);
+    inp.value = '';
+    renderCalendar();
+    updateSelectedDatesUI();
+}
+
+function updateSelectedDatesUI() {
+    const countEl = document.getElementById('calSelectedCount');
+    const listEl = document.getElementById('calSelectedList');
+    if (countEl) countEl.textContent = String(_calSelectedDates.size);
+    if (!listEl) return;
+
+    if (!_calSelectedDates.size) {
+        listEl.innerHTML = '<span class="text-xs text-mute">Ничего не выбрано</span>';
+        return;
+    }
+
+    const sorted = Array.from(_calSelectedDates).sort();
+    listEl.innerHTML = sorted.map(d => `
+        <span class="chip" style="display:inline-flex; align-items:center; gap:6px;">
+            ${formatLessonDate(d)}
+            <button type="button" onclick="removeCalDate('${d}')"
+                    style="background:transparent; border:none; cursor:pointer; color:var(--coral-500); font-weight:700; padding:0;">
+                ×
+            </button>
+        </span>
+    `).join('');
+}
+
+function removeCalDate(iso) {
+    _calSelectedDates.delete(iso);
+    renderCalendar();
+    updateSelectedDatesUI();
+}
+
+async function submitLessonDates() {
+    if (!_calSelectedDates.size) {
+        alert('Выберите хотя бы одну дату');
+        return;
+    }
+
+    const dates = Array.from(_calSelectedDates).sort();
+
+    const res = await api('/api/teacher/journal/lessons', {
+        method: 'POST',
+        body: JSON.stringify({
+            group: state.journalGroup,
+            dates
+        })
+    });
+
+    if (!res.ok) {
+        alert(res.data?.message || 'Не удалось добавить даты');
+        return;
+    }
+
+    closeAddLessonDatesModal();
+    await loadJournal(state.journalGroup);
+}
+
+async function deleteLessonDate(group, date) {
+    if (!confirm(`Удалить колонку ${formatLessonDate(date)} вместе со всеми отметками за этот день?`)) return;
+
+    const res = await api(`/api/teacher/journal/lessons/${group}/${date}`, {
+        method: 'DELETE'
+    });
+
+    if (!res.ok) {
+        alert('Не удалось удалить дату');
+        return;
+    }
+
+    await loadJournal(group);
+}
+
+// ---- Модалка подробной активности студента (журнал + решённые задачи) ----
 async function openStudentActivityModal(studentId) {
     document.getElementById('studentActivityModal')?.remove();
 
@@ -1723,14 +2099,14 @@ async function loadStudentActivity(studentId) {
     const journalEntriesHtml = journal.entries.length
         ? journal.entries.map(e => `
             <tr>
-                <td class="text-xs text-mute">${escapeHtml(formatDate(e.created_at))}</td>
+                <td class="text-xs text-mute">${escapeHtml(formatLessonDate(e.lesson_date || e.created_at))}</td>
                 <td>
-                    <span class="badge ${e.type === 'visit' ? 'badge-mint' : 'badge-rose'}">
-                        ${e.points > 0 ? '+' : ''}${e.points}
+                    <span class="badge ${e.type === 'visit' ? 'badge-mint' : e.type === 'absent' ? 'badge-neutral' : 'badge-rose'}">
+                        ${e.type === 'absent' ? 'н' : `${e.points > 0 ? '+' : ''}${e.points}`}
                     </span>
                 </td>
                 <td class="text-xs text-mute">
-                    ${e.type === 'visit' ? 'Посещение' : 'Активность'}
+                    ${e.type === 'visit' ? 'Посещение' : e.type === 'absent' ? 'Пропуск' : 'Активность'}
                 </td>
                 <td>${escapeHtml(e.comment || '—')}</td>
                 <td class="text-right" style="width:40px;">
@@ -1791,15 +2167,6 @@ async function loadStudentActivity(studentId) {
             </div>
         </div>
 
-        <div class="flex gap-2 mb-6 flex-wrap">
-            <button onclick="addVisitFromModal(${studentId})" class="btn btn-secondary btn-sm">
-                <i class="fas fa-check"></i> +1 Посещение
-            </button>
-            <button onclick="openAddPointsModal(${studentId})" class="btn btn-primary btn-sm">
-                <i class="fas fa-plus"></i> Добавить баллы
-            </button>
-        </div>
-
         <div class="mb-6">
             <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3"
                 style="display:flex; align-items:center; gap:6px;">
@@ -1844,23 +2211,10 @@ async function loadStudentActivity(studentId) {
     `;
 }
 
-async function addVisitFromModal(studentId) {
-    const res = await api('/api/teacher/journal', {
-        method: 'POST',
-        body: JSON.stringify({ studentId, points: 1, type: 'visit' })
-    });
-    if (!res.ok) {
-        alert(res.data?.message || 'Ошибка');
-        return;
-    }
-    await loadJournal(state.teacherGroupFilter);
-    await loadStudentActivity(studentId);
-}
-
 async function deleteJournalEntry(id, studentId) {
     if (!confirm('Удалить эту запись?')) return;
     await api(`/api/teacher/journal/${id}`, { method: 'DELETE' });
-    await loadJournal(state.teacherGroupFilter);
+    await loadJournal(state.journalGroup);
     if (document.getElementById('studentActivityModal')) {
         await loadStudentActivity(studentId);
     }
@@ -3013,6 +3367,42 @@ async function loadTaskFilesForSelect(selectId, currentValue) {
         ).join('');
 }
 
+function handleFileSelect(input) {
+    const file = input.files[0];
+    const display = document.getElementById('fileNameDisplay');
+
+    if (!file) {
+        _selectedFileData = null;
+        _selectedFileName = null;
+        _selectedFileType = null;
+        if (display) display.textContent = 'Нажмите, чтобы прикрепить файл с компьютера';
+        return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+        alert('Файл слишком большой (макс. 10 МБ)');
+        input.value = '';
+        return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = function (e) {
+        _selectedFileData = e.target.result.split(',')[1];
+        _selectedFileName = file.name;
+        _selectedFileType = file.type || 'application/octet-stream';
+
+        const icon = getFileIcon(file.name);
+        if (display) {
+            display.innerHTML = `
+                <span class="font-medium" style="color:var(--rose-500);">
+                    <i class="fas ${icon.icon} mr-1"></i>${escapeHtml(file.name)}
+                </span>
+            `;
+        }
+    };
+    reader.readAsDataURL(file);
+}
+
 function handleEditActFileSelect(input) {
     const file = input.files[0];
     const display = document.getElementById('editActFileNameDisplay');
@@ -3175,208 +3565,270 @@ async function loadTeacherSubmissions() {
 
         const statusBadge =
             checkedVal === 1
-                ? '<span class="badge badge-mint"><i class="fas fa-check"></i> Верное решение</span>'
+                ? '<span class="badge badge-mint"><i class="fas fa-check"></i> Верно</span>'
                 : checkedVal === 2
-                ? '<span class="badge badge-coral"><i class="fas fa-times"></i> Неверное решение</span>'
-                : '<span class="badge badge-rose">Ожидает проверки</span>';
+                ? '<span class="badge badge-coral"><i class="fas fa-times"></i> Неверно</span>'
+                : '<span class="badge badge-neutral">Не проверено</span>';
+
+        const photosHtml = (s.photos || []).length
+            ? `<div class="flex gap-2 flex-wrap">${s.photos.map(p => `
+                <img src="data:image/jpeg;base64,${p.photo_data}"
+                     class="photo-thumb"
+                     style="width:84px; height:84px;"
+                     onclick="openPhotoModal(this.src)" />
+            `).join('')}</div>`
+            : '<span class="text-xs text-mute">Фото нет</span>';
 
         return `
-            <div class="panel p-5">
-                <div class="flex justify-between items-start flex-wrap gap-3 mb-4">
-                    <div>
-                        <div class="font-bold text-ink text-lg flex items-center gap-2 flex-wrap">
-                            ${escapeHtml(s.username)}
+            <div class="panel">
+                <div class="panel-body">
+                    <div class="flex items-start justify-between gap-4 flex-wrap mb-3">
+                        <div>
+                            <div class="font-bold text-ink text-lg">
+                                ${escapeHtml(s.username)}
+                            </div>
+                            <div class="text-sm text-mute">
+                                ${escapeHtml(s.title)} · группа ${Number(s.course)}.${Number(s.semester)}
+                            </div>
+                            <div class="text-xs text-mute mt-1">
+                                ${escapeHtml(formatDate(s.completed_at))}
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 flex-wrap">
                             ${statusBadge}
-                        </div>
-                        <div class="text-sm text-mute mt-1">
-                            ${escapeHtml(s.title)} · группа ${s.course}.${s.semester}
-                        </div>
-                        <div class="text-xs text-mute mt-1">
-                            Сдано: ${escapeHtml(formatDate(s.completed_at))}
+                            <button onclick="setSubmissionVerdict(${s.student_id}, ${s.activity_id}, 1)"
+                                    class="btn btn-secondary btn-sm">
+                                <i class="fas fa-check"></i> Верно
+                            </button>
+                            <button onclick="setSubmissionVerdict(${s.student_id}, ${s.activity_id}, 2)"
+                                    class="btn btn-danger btn-sm">
+                                <i class="fas fa-times"></i> Неверно
+                            </button>
+                            <button onclick="setSubmissionVerdict(${s.student_id}, ${s.activity_id}, 0)"
+                                    class="btn btn-ghost btn-sm" title="Сбросить проверку">
+                                <i class="fas fa-undo"></i>
+                            </button>
                         </div>
                     </div>
-
-                    <div class="flex gap-2">
-                        <button onclick="checkSubmission(${s.student_id}, ${s.activity_id}, 1)"
-                                class="btn btn-sm ${checkedVal === 1 ? 'btn-primary' : 'btn-secondary'}">
-                            <i class="fas fa-check"></i> Верно
-                        </button>
-                        <button onclick="checkSubmission(${s.student_id}, ${s.activity_id}, 2)"
-                                class="btn btn-sm ${checkedVal === 2 ? 'btn-danger' : 'btn-secondary'}">
-                            <i class="fas fa-times"></i> Неверно
-                        </button>
-                    </div>
+                    ${photosHtml}
                 </div>
-
-                ${s.photos && s.photos.length
-                    ? `
-                    <div class="flex flex-wrap gap-3">
-                        ${s.photos.map(p => `
-                            <img src="data:image/jpeg;base64,${p.photo_data}"
-                                 class="photo-thumb"
-                                 onclick="openPhotoModal(this.src)" />
-                        `).join('')}
-                    </div>`
-                    : '<div class="text-sm text-mute"><i class="fas fa-info-circle mr-1"></i>Фото не прикреплены</div>'}
             </div>
         `;
     }).join('');
 }
 
-async function checkSubmission(studentId, activityId, verdict) {
-    const payload = { studentId, activityId };
-    if (verdict !== undefined) payload.verdict = verdict;
-
-    const { ok } = await api('/api/teacher/completions/check', {
+async function setSubmissionVerdict(studentId, activityId, verdict) {
+    const res = await api('/api/teacher/completions/check', {
         method: 'PATCH',
-        body: JSON.stringify(payload)
+        body: JSON.stringify({ studentId, activityId, verdict })
     });
-
-    if (ok) loadTeacherSubmissions();
+    if (!res.ok) {
+        alert(res.data?.message || 'Ошибка');
+        return;
+    }
+    loadTeacherSubmissions();
 }
 
-// ============ ОБРАБОТЧИКИ ФОРМ ============
-async function handleLogin(e) {
+// ============ ЗАГРУЗКА ПРОФИЛЯ / АВТОРИЗАЦИЯ ============
+async function loadProfile() {
+    const [profRes, metaRes] = await Promise.all([
+        api('/api/profile'),
+        api('/api/profile/journal')
+    ]);
+
+    if (profRes.ok) {
+        state.experience = Number(profRes.data.experience) || 0;
+        state.userMeta = {
+            course: profRes.data.course,
+            semester: profRes.data.semester,
+            group: profRes.data.group_label
+        };
+        state.currentUser = profRes.data.username;
+        state.userId = Number(profRes.data.id);
+    }
+}
+
+async function checkSessionOnLoad() {
+    const studentProf = await api('/api/profile');
+    if (studentProf.ok && studentProf.data && studentProf.data.id) {
+        state.isAuthenticated = true;
+        state.role = 'student';
+        state.currentUser = studentProf.data.username;
+        state.userId = Number(studentProf.data.id);
+        state.experience = Number(studentProf.data.experience) || 0;
+        state.userMeta = {
+            course: studentProf.data.course,
+            semester: studentProf.data.semester,
+            group: studentProf.data.group_label
+        };
+        navigate('materials');
+        return;
+    }
+
+    const teacherProf = await api('/api/teacher/profile');
+    if (teacherProf.ok && teacherProf.data && teacherProf.data.id) {
+        state.isAuthenticated = true;
+        state.role = 'teacher';
+        state.currentUser = teacherProf.data.username;
+        state.userId = Number(teacherProf.data.id);
+        navigate('teacher-materials');
+        return;
+    }
+
+    navigate('login');
+}
+
+async function logout() {
+    await api('/api/logout', { method: 'POST' });
+    state.isAuthenticated = false;
+    state.role = null;
+    state.currentUser = null;
+    state.userId = null;
+    state.userMeta = null;
+    state.experience = 0;
+    navigate('login');
+}
+
+// ============ ФОРМЫ ============
+async function handleLoginSubmit(e) {
     e.preventDefault();
+    const errEl = document.getElementById('loginError');
+    if (errEl) errEl.classList.add('hidden');
 
     const username = document.getElementById('loginUsername').value.trim();
     const password = document.getElementById('loginPassword').value;
+    const role = state.loginRole;
 
-    const { ok, data } = await api('/api/login', {
+    const res = await api('/api/login', {
         method: 'POST',
-        body: JSON.stringify({ username, password, role: state.loginRole })
+        body: JSON.stringify({ username, password, role })
     });
 
-    if (ok) {
-        state.isAuthenticated = true;
-        state.role = state.loginRole;
-        state.currentUser = data.username;
-        state.userId = data.userId;
-
-        if (state.role === 'student') {
-            state.userMeta = {
-                course: data.course,
-                semester: data.semester,
-                group: data.group
-            };
-            navigate('materials');
-        } else {
-            navigate('teacher-materials');
+    if (!res.ok) {
+        if (errEl) {
+            errEl.textContent = res.data?.message || 'Ошибка входа';
+            errEl.classList.remove('hidden');
         }
+        return;
+    }
+
+    state.isAuthenticated = true;
+    state.role = res.data.role;
+    state.userId = Number(res.data.userId);
+    state.currentUser = res.data.username;
+
+    if (res.data.role === 'student') {
+        state.userMeta = {
+            course: res.data.course,
+            semester: res.data.semester,
+            group: res.data.group
+        };
+        navigate('materials');
     } else {
-        const err = document.getElementById('loginError');
-        err.textContent = data.message || 'Ошибка';
-        err.classList.remove('hidden');
+        navigate('teacher-materials');
     }
 }
 
-function updateSemesterOptions() {
-    const course = document.getElementById('registerCourse')?.value;
-    const sem = document.getElementById('registerSemester');
-    if (!sem) return;
-
-    if (course === '3') {
-        sem.innerHTML = '<option value="1">1 семестр</option><option value="2">2 семестр</option>';
-    } else if (course === '4') {
-        sem.innerHTML = '<option value="1">1 семестр</option>';
-    } else {
-        sem.innerHTML = '<option value="">Сначала курс</option>';
-    }
-}
-
-async function handleRegister(e) {
+async function handleRegisterSubmit(e) {
     e.preventDefault();
+    const errEl = document.getElementById('registerError');
+    if (errEl) errEl.classList.add('hidden');
 
     const username = document.getElementById('registerUsername').value.trim();
+    const course = Number(document.getElementById('registerCourse').value);
+    const semester = Number(document.getElementById('registerSemester').value);
     const password = document.getElementById('registerPassword').value;
-    const confirmPwd = document.getElementById('registerConfirmPassword').value;
-    const course = document.getElementById('registerCourse').value;
-    const semester = document.getElementById('registerSemester').value;
-    const err = document.getElementById('registerError');
+    const confirm = document.getElementById('registerConfirmPassword').value;
 
-    if (password !== confirmPwd) {
-        err.textContent = 'Пароли не совпадают';
-        err.classList.remove('hidden');
-        return;
-    }
-    if (!course || !semester) {
-        err.textContent = 'Выберите курс и семестр';
-        err.classList.remove('hidden');
+    if (password !== confirm) {
+        if (errEl) {
+            errEl.textContent = 'Пароли не совпадают';
+            errEl.classList.remove('hidden');
+        }
         return;
     }
 
-    const { ok, data } = await api('/api/register', {
+    const res = await api('/api/register', {
         method: 'POST',
-        body: JSON.stringify({
-            username,
-            password,
-            course: Number(course),
-            semester: Number(semester)
-        })
+        body: JSON.stringify({ username, password, course, semester })
     });
 
-    if (ok) {
-        alert('Готово! Войдите.\n\nНе забудьте: логин и пароль восстановить невозможно — сохраните их.');
-        navigate('login');
-    } else {
-        err.textContent = data.message || 'Ошибка';
-        err.classList.remove('hidden');
+    if (!res.ok) {
+        if (errEl) {
+            errEl.textContent = res.data?.message || 'Ошибка регистрации';
+            errEl.classList.remove('hidden');
+        }
+        return;
     }
+
+    alert('Аккаунт создан! Теперь войдите.');
+    state.loginRole = 'student';
+    navigate('login');
 }
 
 async function handleChangePassword(e) {
     e.preventDefault();
+    const errEl = document.getElementById('changePassError');
+    const okEl = document.getElementById('changePassSuccess');
+    if (errEl) errEl.classList.add('hidden');
+    if (okEl) okEl.classList.add('hidden');
 
     const currentPassword = document.getElementById('currentPassword').value;
     const newPassword = document.getElementById('newPassword').value;
-    const err = document.getElementById('changePassError');
-    const succ = document.getElementById('changePassSuccess');
 
-    err.classList.add('hidden');
-    succ.classList.add('hidden');
-
-    const { ok, data } = await api('/api/profile/change-password', {
+    const res = await api('/api/profile/change-password', {
         method: 'POST',
         body: JSON.stringify({ currentPassword, newPassword })
     });
 
-    if (ok) {
-        succ.textContent = 'Пароль изменён';
-        succ.classList.remove('hidden');
-        e.target.reset();
-    } else {
-        err.textContent = data.message || 'Ошибка';
-        err.classList.remove('hidden');
+    if (!res.ok) {
+        if (errEl) {
+            errEl.textContent = res.data?.message || 'Ошибка';
+            errEl.classList.remove('hidden');
+        }
+        return;
     }
+
+    if (okEl) {
+        okEl.textContent = res.data?.message || 'Пароль обновлён';
+        okEl.classList.remove('hidden');
+    }
+    document.getElementById('currentPassword').value = '';
+    document.getElementById('newPassword').value = '';
 }
 
-async function handleTeacherPasswordChange(e) {
+async function handleTeacherChangePassword(e) {
     e.preventDefault();
+    const errEl = document.getElementById('teacherPassError');
+    const okEl = document.getElementById('teacherPassSuccess');
+    if (errEl) errEl.classList.add('hidden');
+    if (okEl) okEl.classList.add('hidden');
 
     const currentPassword = document.getElementById('teacherCurrentPassword').value;
     const newPassword = document.getElementById('teacherNewPassword').value;
-    const err = document.getElementById('teacherPassError');
-    const succ = document.getElementById('teacherPassSuccess');
 
-    err.classList.add('hidden');
-    succ.classList.add('hidden');
-
-    const { ok, data } = await api('/api/teacher/change-password', {
+    const res = await api('/api/teacher/change-password', {
         method: 'POST',
         body: JSON.stringify({ currentPassword, newPassword })
     });
 
-    if (ok) {
-        succ.textContent = 'Пароль изменён';
-        succ.classList.remove('hidden');
-        e.target.reset();
-    } else {
-        err.textContent = data.message || 'Ошибка';
-        err.classList.remove('hidden');
+    if (!res.ok) {
+        if (errEl) {
+            errEl.textContent = res.data?.message || 'Ошибка';
+            errEl.classList.remove('hidden');
+        }
+        return;
     }
+
+    if (okEl) {
+        okEl.textContent = res.data?.message || 'Пароль обновлён';
+        okEl.classList.remove('hidden');
+    }
+    document.getElementById('teacherCurrentPassword').value = '';
+    document.getElementById('teacherNewPassword').value = '';
 }
 
-async function handleAddLecture(e) {
+async function handleAddLectureSubmit(e) {
     e.preventDefault();
 
     const groups = Array.from(document.querySelectorAll('.lec-group-cb:checked')).map(cb => cb.value);
@@ -3388,33 +3840,34 @@ async function handleAddLecture(e) {
     if (!title) { alert('Введите название'); return; }
     if (!content && !fileName) { alert('Добавьте текст или выберите PDF'); return; }
 
-    const { ok, data } = await api('/api/teacher/lectures', {
+    const res = await api('/api/teacher/lectures', {
         method: 'POST',
         body: JSON.stringify({ groups, title, content, fileName })
     });
 
-    if (!ok) { alert(data.message || 'Ошибка'); return; }
+    if (!res.ok) { alert(res.data?.message || 'Ошибка'); return; }
 
     closeAddLectureModal();
-    if (groups.length) state.teacherGroupFilter = groups[0];
-    renderApp();
+    loadTeacherMaterials();
 }
 
-async function handleAddActivity(e) {
+async function handleAddActivitySubmit(e) {
     e.preventDefault();
 
     const groups = Array.from(document.querySelectorAll('.act-group-cb:checked')).map(cb => cb.value);
     const type = document.getElementById('actType').value;
+    const xp = Number(document.getElementById('actXp').value) || 10;
     const title = document.getElementById('actTitle').value.trim();
     const description = document.getElementById('actDesc').value.trim();
-    const xp = Number(document.getElementById('actXp').value) || 10;
     const serverFileName = document.getElementById('actServerFileName').value;
 
-    const time_limit =
-        type === 'quiz' ? Number(document.getElementById('actTimeLimit')?.value) || 300 : null;
+    const time_limit = type === 'quiz'
+        ? Number(document.getElementById('actTimeLimit').value) || 300
+        : null;
 
-    const correct_answer =
-        type === 'custom' ? document.getElementById('actCorrectAnswer').value.trim() : null;
+    const correct_answer = type === 'custom'
+        ? document.getElementById('actCorrectAnswer').value.trim()
+        : null;
 
     if (!groups.length) { alert('Выберите хотя бы одну группу'); return; }
     if (!title) { alert('Введите название'); return; }
@@ -3426,327 +3879,282 @@ async function handleAddActivity(e) {
 
     if (serverFileName) {
         body.serverFileName = serverFileName;
-    } else {
+    } else if (_selectedFileData) {
         body.fileData = _selectedFileData;
         body.fileName = _selectedFileName;
         body.fileType = _selectedFileType;
     }
 
     if (type === 'test' || type === 'quiz') {
-        if (!_tempQuestions.length) { alert('Добавьте хотя бы один вопрос'); return; }
         body.questions = _tempQuestions;
     }
 
-    const { ok, data } = await api('/api/teacher/activities', {
+    const res = await api('/api/teacher/activities', {
         method: 'POST',
         body: JSON.stringify(body)
     });
 
-    if (!ok) { alert(data.message || 'Ошибка'); return; }
+    if (!res.ok) { alert(res.data?.message || 'Ошибка'); return; }
 
     closeAddActivityModal();
-    if (groups.length) state.teacherGroupFilter = groups[0];
-    renderApp();
+    loadTeacherMaterials();
 }
 
-function handleFileSelect(input) {
-    const file = input.files[0];
-    const display = document.getElementById('fileNameDisplay');
-
-    if (!file) {
-        _selectedFileData = null;
-        _selectedFileName = null;
-        _selectedFileType = null;
-        if (display) display.textContent = 'Нажмите, чтобы прикрепить файл с компьютера';
-        return;
-    }
-
-    if (file.size > 10 * 1024 * 1024) {
-        alert('Файл слишком большой (макс. 10 МБ)');
-        input.value = '';
-        return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = function (e) {
-        _selectedFileData = e.target.result.split(',')[1];
-        _selectedFileName = file.name;
-        _selectedFileType = file.type || 'application/octet-stream';
-
-        const icon = getFileIcon(file.name);
-        if (display) {
-            display.innerHTML = `
-                <span class="font-medium" style="color:var(--rose-500);">
-                    <i class="fas ${icon.icon} mr-1"></i>${escapeHtml(file.name)}
-                </span>
-            `;
-        }
-    };
-    reader.readAsDataURL(file);
-}
-
-function switchLoginRole(role) {
-    state.loginRole = role;
-    renderApp();
-}
-
-function logout() {
-    fetch('/api/logout', { method: 'POST' });
-
-    state = {
-        currentPage: 'login',
-        studentFilterGroup: 'all',
-        teacherGroupFilter: '3-1',
-        loginRole: 'student',
-        isAuthenticated: false,
-        role: null,
-        currentUser: null,
-        userId: null,
-        userMeta: null,
-        experience: 0,
-        activityId: null,
-        activityFilter: 'all'
-    };
-
-    _allActivities = [];
-    _allLectures = [];
-    _journalStudents = [];
-    _selectedFileData = null;
-    _selectedFileName = null;
-    _selectedFileType = null;
-    _editActFileData = null;
-    _editActFileName = null;
-    _editActFileType = null;
-    _tempQuestions = [];
-    _editTempQuestions = [];
-
-    if (quizTimerInterval) {
-        clearInterval(quizTimerInterval);
-        quizTimerInterval = null;
-    }
-
-    closeLectureModal();
-    closeAddLectureModal();
-    closeAddActivityModal();
-    navigate('login');
-}
-
-// ============ НАВИГАЦИЯ ============
-function navigate(page, opts = {}) {
-    if (state.isAuthenticated) {
-        if (
-            state.role === 'student' &&
-            !['profile', 'materials', 'activity', 'leaderboard'].includes(page)
-        ) {
-            page = 'materials';
-        }
-
-        if (
-            state.role === 'teacher' &&
-            !['teacher', 'teacher-students', 'teacher-materials', 'teacher-submissions'].includes(page)
-        ) {
-            page = 'teacher-materials';
-        }
-    } else {
-        if (!['login', 'register'].includes(page)) page = 'login';
-    }
-
-    if (page === 'activity') {
-        state.activityId = opts.id;
-    }
-
-    window.history.pushState(
-        { page, id: opts.id },
-        '',
-        `#${page}${opts.id ? '/' + opts.id : ''}`
-    );
-
+// ============ НАВИГАЦИЯ И РЕНДЕР ============
+function navigate(page, params = {}) {
     state.currentPage = page;
-    renderApp();
+    if (page === 'activity' && params.id) {
+        state.activityId = Number(params.id);
+    }
+    render();
 }
 
-function renderApp() {
-    const app = document.getElementById('app');
-    let content = '';
+function render() {
+    const root = document.getElementById('app') || document.body;
+    const isAuthPage = ['login', 'register'].includes(state.currentPage);
+
+    let pageHtml = '';
 
     switch (state.currentPage) {
         case 'login':
-            content = renderLoginPage();
+            pageHtml = renderLoginPage();
             break;
         case 'register':
-            content = renderRegisterPage();
+            pageHtml = renderRegisterPage();
             break;
         case 'profile':
-            content = renderProfilePage();
+            pageHtml = renderProfilePage();
             break;
         case 'materials':
-            content = renderMaterialsPage();
+            pageHtml = renderMaterialsPage();
             break;
         case 'activity':
-            content = renderActivityPage();
+            pageHtml = renderActivityPage();
             break;
         case 'leaderboard':
-            content = renderLeaderboardPage();
+            pageHtml = renderLeaderboardPage();
             break;
         case 'teacher':
-            content = renderTeacherHome();
+            pageHtml = renderTeacherHome();
             break;
         case 'teacher-students':
-            content = renderTeacherStudents();
+            pageHtml = renderTeacherStudents();
             break;
         case 'teacher-materials':
-            content = renderTeacherMaterials();
+            pageHtml = renderTeacherMaterials();
             break;
         case 'teacher-submissions':
-            content = renderTeacherSubmissions();
+            pageHtml = renderTeacherSubmissions();
             break;
         default:
-            content = renderLoginPage();
+            pageHtml = renderLoginPage();
     }
 
-    app.innerHTML = renderHeader() + content;
+    root.innerHTML = `
+        ${isAuthPage ? '' : renderHeader()}
+        <main>${pageHtml}</main>
+    `;
 
-    if (document.getElementById('registerCourse')) {
-        document.getElementById('registerCourse').addEventListener('change', updateSemesterOptions);
+    // Привязка форм и загрузка данных
+    if (state.currentPage === 'login') {
+        document.getElementById('loginForm')?.addEventListener('submit', handleLoginSubmit);
     }
-
-    if (state.currentPage === 'teacher' && state.isAuthenticated) {
-        loadTeacherHomeStats();
+    if (state.currentPage === 'register') {
+        document.getElementById('registerForm')?.addEventListener('submit', handleRegisterSubmit);
     }
-
-    if (state.currentPage === 'teacher-students' && state.isAuthenticated) {
-        loadJournal(state.teacherGroupFilter || '3-1');
+    if (state.currentPage === 'profile') {
+        document.getElementById('changePasswordForm')?.addEventListener('submit', handleChangePassword);
+        loadStudentJournal();
     }
-
-    if (state.currentPage === 'teacher-materials' && state.isAuthenticated) {
-        loadTeacherMaterials();
-    }
-
-    if (state.currentPage === 'teacher-submissions' && state.isAuthenticated) {
-        loadTeacherSubmissions();
-    }
-
     if (state.currentPage === 'materials') {
         loadMaterials();
     }
-
     if (state.currentPage === 'activity') {
         loadActivity();
     }
-
     if (state.currentPage === 'leaderboard') {
         loadLeaderboard();
     }
-
-    if (state.currentPage === 'profile') {
-        loadStudentJournal();
+    if (state.currentPage === 'teacher') {
+        document.getElementById('teacherPasswordForm')?.addEventListener('submit', handleTeacherChangePassword);
+        loadTeacherHomeStats();
+    }
+    if (state.currentPage === 'teacher-students') {
+        loadJournal(state.teacherGroupFilter || '3-1');
+    }
+    if (state.currentPage === 'teacher-materials') {
+        loadTeacherMaterials();
+    }
+    if (state.currentPage === 'teacher-submissions') {
+        loadTeacherSubmissions();
     }
 }
 
-// ============ ГЛОБАЛЬНОЕ ДЕЛЕГИРОВАНИЕ SUBMIT ============
-document.addEventListener('submit', (e) => {
-    const form = e.target;
-    if (!form || !form.id) return;
-    if (e._cyberHandled) return;
-
-    const map = {
-        loginForm: handleLogin,
-        registerForm: handleRegister,
-        changePasswordForm: handleChangePassword,
-        teacherPasswordForm: handleTeacherPasswordChange,
-        addLectureForm: handleAddLecture,
-        addActivityForm: handleAddActivity,
-        addPointsForm: submitAddPoints
-    };
-
-    const handler = map[form.id];
-    if (handler) {
-        e._cyberHandled = true;
-        e.preventDefault();
-        handler(e);
-        return;
-    }
-
-    if (form.id === 'editLectureForm') {
-        const id = Number(form.dataset.editId);
-        if (id) {
-            e._cyberHandled = true;
-            e.preventDefault();
-            handleEditLecture(e, id);
+// ============ СТИЛИ ЖУРНАЛА (динамически) ============
+(function injectJournalStyles() {
+    const style = document.createElement('style');
+    style.textContent = `
+        .journal-wrap {
+            overflow-x: auto;
+            border-radius: 12px;
+            border: 1px solid #cbd5e1;
+            background: #fff;
         }
-        return;
-    }
-
-    if (form.id === 'editActivityForm') {
-        const id = Number(form.dataset.editId);
-        if (id) {
-            e._cyberHandled = true;
-            e.preventDefault();
-            handleEditActivity(e, id);
+        .journal-table {
+            border-collapse: collapse;
+            width: 100%;
+            min-width: 640px;
+            font-size: 13px;
         }
-    }
+        .journal-table th,
+        .journal-table td {
+            border: 1px solid #cbd5e1;
+            padding: 6px 8px;
+            text-align: center;
+        }
+        .journal-head-top th,
+        .journal-head-dates th {
+            background: #e8eef7;
+            color: #1e293b;
+            font-weight: 700;
+        }
+        .journal-month-th {
+            background: #dbe7f5 !important;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: .02em;
+        }
+        .journal-date-th {
+            position: relative;
+            min-width: 42px;
+            font-weight: 600;
+        }
+        .journal-del-date {
+            position: absolute;
+            top: 1px;
+            right: 2px;
+            border: none;
+            background: transparent;
+            color: #ef4444;
+            font-size: 14px;
+            line-height: 1;
+            cursor: pointer;
+            padding: 0 2px;
+            opacity: .7;
+        }
+        .journal-del-date:hover { opacity: 1; }
+        .journal-col-num {
+            width: 40px;
+            background: #f8fafc;
+            font-weight: 600;
+            color: #64748b;
+        }
+        .journal-col-name {
+            min-width: 220px;
+            text-align: left !important;
+            background: #f8fafc;
+            position: sticky;
+            left: 0;
+            z-index: 2;
+        }
+        .journal-student-btn {
+            background: transparent;
+            border: none;
+            padding: 0;
+            font: inherit;
+            font-weight: 600;
+            color: #1e293b;
+            cursor: pointer;
+            text-align: left;
+        }
+        .journal-student-btn:hover {
+            color: #db2777;
+            text-decoration: underline;
+        }
+        .journal-cell {
+            cursor: pointer;
+            min-width: 44px;
+            height: 34px;
+            transition: background .15s;
+        }
+        .journal-cell:hover {
+            background: #fef3c7;
+        }
+        .journal-mark {
+            font-weight: 800;
+            font-size: 15px;
+            color: #0f172a;
+        }
+        .journal-mark-absent {
+            font-weight: 800;
+            font-size: 15px;
+            color: #b91c1c;
+        }
+        .journal-cell.absent {
+            background: #fee2e2;
+        }
+        .journal-mark-empty {
+            color: #cbd5e1;
+            font-size: 14px;
+        }
+
+        /* Календарь */
+        .cal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+        .cal-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 4px;
+        }
+        .cal-weekdays { margin-bottom: 4px; }
+        .cal-weekday {
+            text-align: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: #64748b;
+            padding: 4px 0;
+        }
+        .cal-cell {
+            border: 1px solid #e2e8f0;
+            background: #fff;
+            border-radius: 8px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 13px;
+            cursor: pointer;
+            color: #1e293b;
+        }
+        .cal-cell.empty {
+            border: none;
+            background: transparent;
+            cursor: default;
+        }
+        .cal-cell:hover:not(.existing):not(.empty) {
+            border-color: #db2777;
+            background: #fdf2f8;
+        }
+        .cal-cell.selected {
+            background: #db2777;
+            border-color: #db2777;
+            color: #fff;
+        }
+        .cal-cell.existing {
+            background: #e2e8f0;
+            color: #94a3b8;
+            cursor: not-allowed;
+        }
+    `;
+    document.head.appendChild(style);
+})();
+
+// ============ ИНИЦИАЛИЗАЦИЯ ============
+document.addEventListener('DOMContentLoaded', () => {
+    checkSessionOnLoad();
 });
-
-// ============ АВТОРИЗАЦИЯ ============
-async function checkAuth() {
-    try {
-        let r = await fetch('/api/profile');
-
-        if (r.ok) {
-            const data = await r.json();
-            state.role = 'student';
-            state.currentUser = data.username;
-            state.userId = data.id;
-            state.userMeta = {
-                course: data.course,
-                semester: data.semester,
-                group: data.group_label
-            };
-            state.experience = Number(data.experience) || 0;
-            return true;
-        }
-
-        r = await fetch('/api/teacher/profile');
-
-        if (r.ok) {
-            const d = await r.json();
-            state.role = 'teacher';
-            state.currentUser = d.username;
-            state.userId = d.id;
-            return true;
-        }
-    } catch (e) {}
-
-    return false;
-}
-
-document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
-        closeLectureModal();
-        closeAddLectureModal();
-        closeAddActivityModal();
-        document.getElementById('editLectureModal')?.remove();
-        document.getElementById('editActivityModal')?.remove();
-        document.getElementById('photoModal')?.remove();
-        document.getElementById('studentActivityModal')?.remove();
-        document.getElementById('addPointsModal')?.remove();
-    }
-});
-
-window.onload = async function () {
-    const isAuth = await checkAuth();
-
-    window.onpopstate = e => {
-        if (e.state) {
-            state.currentPage = e.state.page;
-            if (e.state.id) state.activityId = e.state.id;
-            renderApp();
-        }
-    };
-
-    if (isAuth) {
-        navigate(state.role === 'teacher' ? 'teacher-materials' : 'materials');
-    } else {
-        navigate('login');
-    }
-};

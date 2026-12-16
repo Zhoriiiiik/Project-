@@ -157,7 +157,7 @@ async function ensureTeacherExists() {
     });
 }
 
-// 🔧 ЖУРНАЛ: таблица записей баллов и посещений
+// 🔧 ЖУРНАЛ: таблицы дат занятий и записей баллов/посещений/пропусков
 async function ensureJournalTable() {
     await db.execute({
         sql: `
@@ -167,9 +167,43 @@ async function ensureJournalTable() {
                 points INTEGER NOT NULL,
                 type TEXT DEFAULT 'activity',
                 comment TEXT,
+                lesson_date TEXT,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )
         `,
+        args: []
+    });
+
+    // Безопасно добавляем колонку lesson_date для уже существующих БД
+    try {
+        await db.execute({
+            sql: 'ALTER TABLE journal_entries ADD COLUMN lesson_date TEXT',
+            args: []
+        });
+    } catch (e) {
+        // колонка уже есть — игнорируем
+    }
+
+    await db.execute({
+        sql: `
+            CREATE TABLE IF NOT EXISTS journal_lessons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                group_label TEXT NOT NULL,
+                lesson_date TEXT NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(group_label, lesson_date)
+            )
+        `,
+        args: []
+    });
+
+    await db.execute({
+        sql: 'CREATE INDEX IF NOT EXISTS idx_journal_entries_lesson ON journal_entries(lesson_date)',
+        args: []
+    });
+
+    await db.execute({
+        sql: 'CREATE INDEX IF NOT EXISTS idx_journal_entries_student ON journal_entries(student_id)',
         args: []
     });
 }
@@ -614,6 +648,11 @@ app.post(
             });
 
             await db.execute({
+                sql: 'DELETE FROM journal_lessons WHERE group_label = ?',
+                args: [group]
+            });
+
+            await db.execute({
                 sql: 'DELETE FROM students WHERE group_label = ?',
                 args: [group]
             });
@@ -625,6 +664,7 @@ app.post(
             await db.execute({ sql: 'DELETE FROM task_photos', args: [] });
             await db.execute({ sql: 'DELETE FROM completions', args: [] });
             await db.execute({ sql: 'DELETE FROM journal_entries', args: [] });
+            await db.execute({ sql: 'DELETE FROM journal_lessons', args: [] });
             await db.execute({ sql: 'DELETE FROM students', args: [] });
         }
 
@@ -632,7 +672,7 @@ app.post(
     }
 );
 
-// ========== ЖУРНАЛ (посещения + баллы) ==========
+// ========== ЖУРНАЛ (даты занятий + отметки) ==========
 app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
     const group = String(req.params.group || '');
     const [c, s] = group.split('-').map(Number);
@@ -648,16 +688,32 @@ app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
         args: [group]
     });
 
+    const { rows: lessonRows } = await db.execute({
+        sql: `SELECT lesson_date FROM journal_lessons
+              WHERE group_label = ?
+              ORDER BY lesson_date ASC`,
+        args: [group]
+    });
+
+    const lessonsSet = new Set(
+        lessonRows.map(r => r.lesson_date).filter(Boolean)
+    );
+
     const result = [];
 
     for (const st of students) {
         const { rows: entries } = await db.execute({
-            sql: `SELECT id, points, type, comment, created_at
+            sql: `SELECT id, points, type, comment, lesson_date, created_at
                   FROM journal_entries
                   WHERE student_id = ?
-                  ORDER BY id DESC`,
+                  ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) ASC, id ASC`,
             args: [st.id]
         });
+
+        for (const e of entries) {
+            const d = e.lesson_date || (e.created_at ? String(e.created_at).slice(0, 10) : null);
+            if (d) lessonsSet.add(d);
+        }
 
         const total = entries.reduce(
             (sum, e) => sum + Number(e.points || 0),
@@ -674,30 +730,129 @@ app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
         });
     }
 
-    res.json({ group, students: result });
+    const lessons = Array.from(lessonsSet).sort();
+
+    res.json({ group, lessons, students: result });
 });
 
-app.post('/api/teacher/journal', requireTeacher, async (req, res) => {
-    const { studentId, points, comment, type } = req.body || {};
+// Массовое добавление дат занятий (из календаря можно выбрать сразу несколько)
+app.post('/api/teacher/journal/lessons', requireTeacher, async (req, res) => {
+    const { group, dates } = req.body || {};
 
-    if (!studentId || points === undefined) {
+    if (!group || !Array.isArray(dates) || !dates.length) {
         return res.status(400).json({ message: 'Неверные данные' });
     }
 
-    const p = Number(points);
-    if (!Number.isFinite(p) || p === 0) {
-        return res.status(400).json({ message: 'Баллы должны быть числом ≠ 0' });
+    const [c, s] = String(group).split('-').map(Number);
+    if (![3, 4].includes(c) || ![1, 2].includes(s)) {
+        return res.status(400).json({ message: 'Неверная группа' });
     }
 
-    const entryType = type === 'visit' ? 'visit' : 'activity';
+    let added = 0;
+    for (const d of dates) {
+        const dateStr = String(d).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
+        await db.execute({
+            sql: 'INSERT OR IGNORE INTO journal_lessons (group_label, lesson_date) VALUES (?, ?)',
+            args: [group, dateStr]
+        });
+        added++;
+    }
+
+    res.json({ message: 'OK', added });
+});
+
+// Удаление колонки-даты вместе со всеми отметками за этот день
+app.delete(
+    '/api/teacher/journal/lessons/:group/:date',
+    requireTeacher,
+    async (req, res) => {
+        const group = String(req.params.group || '');
+        const date = String(req.params.date || '');
+
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            return res.status(400).json({ message: 'Неверная дата' });
+        }
+
+        await db.execute({
+            sql: 'DELETE FROM journal_lessons WHERE group_label = ? AND lesson_date = ?',
+            args: [group, date]
+        });
+
+        await db.execute({
+            sql: `
+                DELETE FROM journal_entries
+                WHERE lesson_date = ?
+                  AND student_id IN (SELECT id FROM students WHERE group_label = ?)
+            `,
+            args: [date, group]
+        });
+
+        res.json({ message: 'OK' });
+    }
+);
+
+// Поставить отметку (или «н») студенту за конкретную дату занятия
+app.post('/api/teacher/journal', requireTeacher, async (req, res) => {
+    const { studentId, points, comment, type, lesson_date } = req.body || {};
+
+    if (!studentId) {
+        return res.status(400).json({ message: 'Неверные данные' });
+    }
+
+    const entryType =
+        type === 'visit' ? 'visit'
+        : type === 'absent' ? 'absent'
+        : 'activity';
+
+    let p;
+    if (entryType === 'absent') {
+        p = 0;
+    } else {
+        p = Number(points);
+        if (!Number.isFinite(p) || p === 0) {
+            return res
+                .status(400)
+                .json({ message: 'Баллы должны быть числом ≠ 0' });
+        }
+    }
+
+    const dateStr =
+        lesson_date && /^\d{4}-\d{2}-\d{2}$/.test(String(lesson_date))
+            ? String(lesson_date)
+            : null;
+
+    if (dateStr) {
+        // Одна отметка на студента в рамках одного дня занятия — заменяем
+        await db.execute({
+            sql: 'DELETE FROM journal_entries WHERE student_id = ? AND lesson_date = ?',
+            args: [Number(studentId), dateStr]
+        });
+
+        // Убедимся, что дата есть в журнале дат группы
+        const { rows: stuRows } = await db.execute({
+            sql: 'SELECT group_label FROM students WHERE id = ?',
+            args: [Number(studentId)]
+        });
+        if (stuRows[0]) {
+            await db.execute({
+                sql: 'INSERT OR IGNORE INTO journal_lessons (group_label, lesson_date) VALUES (?, ?)',
+                args: [stuRows[0].group_label, dateStr]
+            });
+        }
+    }
 
     await db.execute({
-        sql: 'INSERT INTO journal_entries (student_id, points, type, comment) VALUES (?, ?, ?, ?)',
+        sql: `
+            INSERT INTO journal_entries (student_id, points, type, comment, lesson_date)
+            VALUES (?, ?, ?, ?, ?)
+        `,
         args: [
             Number(studentId),
             p,
             entryType,
-            comment ? String(comment).trim() : null
+            comment ? String(comment).trim() : null,
+            dateStr
         ]
     });
 
@@ -719,10 +874,10 @@ app.delete('/api/teacher/journal/:id', requireTeacher, async (req, res) => {
 // Журнал для студента (в его профиле)
 app.get('/api/profile/journal', requireStudent, async (req, res) => {
     const { rows: entries } = await db.execute({
-        sql: `SELECT id, points, type, comment, created_at
+        sql: `SELECT id, points, type, comment, lesson_date, created_at
               FROM journal_entries
               WHERE student_id = ?
-              ORDER BY id DESC`,
+              ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) DESC, id DESC`,
         args: [req.userId]
     });
 
@@ -749,10 +904,10 @@ app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) =
     const student = stuRows[0];
 
     const { rows: entries } = await db.execute({
-        sql: `SELECT id, points, type, comment, created_at
+        sql: `SELECT id, points, type, comment, lesson_date, created_at
               FROM journal_entries
               WHERE student_id = ?
-              ORDER BY id DESC`,
+              ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) DESC, id DESC`,
         args: [id]
     });
 
