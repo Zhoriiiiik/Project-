@@ -157,6 +157,23 @@ async function ensureTeacherExists() {
     });
 }
 
+// 🔧 ЖУРНАЛ: таблица записей баллов и посещений
+async function ensureJournalTable() {
+    await db.execute({
+        sql: `
+            CREATE TABLE IF NOT EXISTS journal_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_id INTEGER NOT NULL,
+                points INTEGER NOT NULL,
+                type TEXT DEFAULT 'activity',
+                comment TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        `,
+        args: []
+    });
+}
+
 setInterval(async () => {
     try {
         await db.execute({
@@ -512,6 +529,11 @@ app.delete('/api/teacher/students/:id', requireTeacher, async (req, res) => {
     });
 
     await db.execute({
+        sql: 'DELETE FROM journal_entries WHERE student_id = ?',
+        args: [req.params.id]
+    });
+
+    await db.execute({
         sql: 'DELETE FROM students WHERE id = ?',
         args: [req.params.id]
     });
@@ -519,7 +541,6 @@ app.delete('/api/teacher/students/:id', requireTeacher, async (req, res) => {
     res.json({ message: 'OK' });
 });
 
-// 🔧 FIX: cleanup — не удаляем всех без явного DELETE_ALL
 app.post(
     '/api/teacher/students/cleanup',
     requireTeacher,
@@ -530,7 +551,6 @@ app.post(
             return res.status(400).json({ message: 'Нужно подтверждение' });
         }
 
-        // Без группы можно удалить всех только с confirm === 'DELETE_ALL'
         if (!group && confirm !== 'DELETE_ALL') {
             return res.status(400).json({
                 message:
@@ -547,8 +567,6 @@ app.post(
                     .json({ message: 'Неверная группа' });
             }
 
-            // Скрываем практические задания (активности),
-            // лекции остаются видимыми
             await db.execute({
                 sql: 'UPDATE activities SET is_visible = 0 WHERE course = ? AND semester = ?',
                 args: [c, s]
@@ -586,6 +604,16 @@ app.post(
             });
 
             await db.execute({
+                sql: `
+                    DELETE FROM journal_entries
+                    WHERE student_id IN (
+                        SELECT id FROM students WHERE group_label = ?
+                    )
+                `,
+                args: [group]
+            });
+
+            await db.execute({
                 sql: 'DELETE FROM students WHERE group_label = ?',
                 args: [group]
             });
@@ -596,12 +624,181 @@ app.post(
             });
             await db.execute({ sql: 'DELETE FROM task_photos', args: [] });
             await db.execute({ sql: 'DELETE FROM completions', args: [] });
+            await db.execute({ sql: 'DELETE FROM journal_entries', args: [] });
             await db.execute({ sql: 'DELETE FROM students', args: [] });
         }
 
         res.json({ message: 'OK' });
     }
-);
+});
+
+// ========== ЖУРНАЛ (посещения + баллы) ==========
+app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
+    const group = String(req.params.group || '');
+    const [c, s] = group.split('-').map(Number);
+    if (![3, 4].includes(c) || ![1, 2].includes(s)) {
+        return res.status(400).json({ message: 'Неверная группа' });
+    }
+
+    const { rows: students } = await db.execute({
+        sql: `SELECT id, username, group_label
+              FROM students
+              WHERE group_label = ?
+              ORDER BY username COLLATE NOCASE ASC`,
+        args: [group]
+    });
+
+    const result = [];
+
+    for (const st of students) {
+        const { rows: entries } = await db.execute({
+            sql: `SELECT id, points, type, comment, created_at
+                  FROM journal_entries
+                  WHERE student_id = ?
+                  ORDER BY id DESC`,
+            args: [st.id]
+        });
+
+        const total = entries.reduce(
+            (sum, e) => sum + Number(e.points || 0),
+            0
+        );
+        const grade = total > 0 ? Math.min(10, Math.round(total / 10)) : 0;
+
+        result.push({
+            id: st.id,
+            username: st.username,
+            total_points: total,
+            grade,
+            entries
+        });
+    }
+
+    res.json({ group, students: result });
+});
+
+app.post('/api/teacher/journal', requireTeacher, async (req, res) => {
+    const { studentId, points, comment, type } = req.body || {};
+
+    if (!studentId || points === undefined) {
+        return res.status(400).json({ message: 'Неверные данные' });
+    }
+
+    const p = Number(points);
+    if (!Number.isFinite(p) || p === 0) {
+        return res.status(400).json({ message: 'Баллы должны быть числом ≠ 0' });
+    }
+
+    const entryType = type === 'visit' ? 'visit' : 'activity';
+
+    await db.execute({
+        sql: 'INSERT INTO journal_entries (student_id, points, type, comment) VALUES (?, ?, ?, ?)',
+        args: [
+            Number(studentId),
+            p,
+            entryType,
+            comment ? String(comment).trim() : null
+        ]
+    });
+
+    res.json({ message: 'OK' });
+});
+
+app.delete('/api/teacher/journal/:id', requireTeacher, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ message: 'Неверный ID' });
+
+    await db.execute({
+        sql: 'DELETE FROM journal_entries WHERE id = ?',
+        args: [id]
+    });
+
+    res.json({ message: 'OK' });
+});
+
+// Журнал для студента (в его профиле)
+app.get('/api/profile/journal', requireStudent, async (req, res) => {
+    const { rows: entries } = await db.execute({
+        sql: `SELECT id, points, type, comment, created_at
+              FROM journal_entries
+              WHERE student_id = ?
+              ORDER BY id DESC`,
+        args: [req.userId]
+    });
+
+    const total = entries.reduce(
+        (sum, e) => sum + Number(e.points || 0),
+        0
+    );
+    const grade = total > 0 ? Math.min(10, Math.round(total / 10)) : 0;
+
+    res.json({ total_points: total, grade, entries });
+});
+
+// Активность студента: журнал + все решённые задачи (для преподавателя)
+app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ message: 'Неверный ID' });
+
+    const { rows: stuRows } = await db.execute({
+        sql: 'SELECT id, username, group_label FROM students WHERE id = ?',
+        args: [id]
+    });
+    if (!stuRows[0]) return res.status(404).json({ message: 'Не найден' });
+
+    const student = stuRows[0];
+
+    const { rows: entries } = await db.execute({
+        sql: `SELECT id, points, type, comment, created_at
+              FROM journal_entries
+              WHERE student_id = ?
+              ORDER BY id DESC`,
+        args: [id]
+    });
+
+    const total_points = entries.reduce(
+        (sum, e) => sum + Number(e.points || 0),
+        0
+    );
+    const grade = total_points > 0 ? Math.min(10, Math.round(total_points / 10)) : 0;
+
+    const { rows: compRows } = await db.execute({
+        sql: `
+            SELECT c.activity_id, c.completed_at, c.earned_xp, c.checked,
+                   a.title, a.type
+            FROM completions c
+            JOIN activities a ON a.id = c.activity_id
+            WHERE c.student_id = ?
+            ORDER BY c.completed_at DESC
+        `,
+        args: [id]
+    });
+
+    const completions = [];
+    for (const c of compRows) {
+        const { rows: photos } = await db.execute({
+            sql: `SELECT id, photo_data, photo_name
+                  FROM task_photos
+                  WHERE student_id = ? AND activity_id = ?`,
+            args: [id, c.activity_id]
+        });
+        completions.push({
+            activity_id: c.activity_id,
+            title: c.title,
+            type: c.type,
+            completed_at: c.completed_at,
+            earned_xp: c.earned_xp,
+            checked: c.checked,
+            photos
+        });
+    }
+
+    res.json({
+        student,
+        journal: { total_points, grade, entries },
+        completions
+    });
+});
 
 // ========== ЛЕКЦИИ ==========
 app.get(
@@ -634,8 +831,6 @@ app.get(
             sql += ' WHERE ' + conditions.join(' AND ');
         }
 
-        // Сортировка: сначала заголовки с числом (1, 2, 10, ...),
-        // затем остальные — по алфавиту
         sql += `
             ORDER BY
                 CASE WHEN CAST(title AS INTEGER) = 0 THEN 1 ELSE 0 END,
@@ -865,7 +1060,6 @@ app.get(
             args.push(Number(course), Number(semester));
         }
 
-        // 🔧 FIX: и студент, и преподаватель не видят "мягко удалённых"
         if (req.userRole === 'student') {
             conditions.push('a.is_visible = 1', 'a.is_deleted = 0');
         } else if (req.userRole === 'teacher') {
@@ -876,8 +1070,6 @@ app.get(
             sql += ' WHERE ' + conditions.join(' AND ');
         }
 
-        // Сортировка: сначала заголовки с числом (1, 2, 10, ...),
-        // затем остальные — по алфавиту
         sql += `
             ORDER BY
                 CASE WHEN CAST(a.title AS INTEGER) = 0 THEN 1 ELSE 0 END,
@@ -895,14 +1087,11 @@ app.get(
                 result = rows.filter(a => a.type !== 'cipher');
             }
 
-            // Скрываем правильные ответы от студента
             result = result.map(a => {
                 const { correct_answer, ...rest } = a;
                 return rest;
             });
         } else if (req.userRole === 'teacher') {
-            // 🔧 FIX: одна битая активность (с невалидным options_json)
-            // больше не роняет весь список активностей
             for (const a of result) {
                 if (a.type === 'test' || a.type === 'quiz') {
                     try {
@@ -997,11 +1186,9 @@ app.get('/api/activities/:id', requireStudent, async (req, res) => {
             question_type: r.question_type || 'choice'
         }));
 
-        // Перемешиваем вопросы
         questions.sort(() => Math.random() - 0.5);
     }
 
-    // Правильный ответ задачи не отправляем студенту
     const { correct_answer, ...actRest } = act;
 
     res.json({
@@ -1028,7 +1215,6 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
 
     const alreadyDone = rows.length > 0;
 
-    // ===== ЗАДАЧА (custom) — проверяем введённый ответ =====
     if (act.type === 'custom') {
         const { answer } = req.body || {};
 
@@ -1062,7 +1248,6 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
         return res.json({ message: 'OK', xp: Number(act.xp) || 10 });
     }
 
-    // ===== ТЕСТ / КВИЗ =====
     if (act.type === 'test' || act.type === 'quiz') {
         const { answers, elapsed } = req.body;
 
@@ -1147,7 +1332,6 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
         });
     }
 
-    // ===== ОСТАЛЬНЫЕ ТИПЫ (cipher, game) =====
     if (alreadyDone) {
         return res.json({ message: 'Уже выполнено', xp: 0, already: true });
     }
@@ -1160,7 +1344,6 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
     res.json({ message: 'OK', xp: Number(act.xp) || 10 });
 });
 
-// Фото решений (только для задач custom)
 app.post('/api/activities/:id/photos', requireStudent, async (req, res) => {
     const act = await getActivityForStudent(
         req.userId,
@@ -1463,7 +1646,6 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
         });
     }
 
-    // Вопросы пересоздаём
     await db.execute({
         sql: 'DELETE FROM activity_questions WHERE activity_id = ?',
         args: [id]
@@ -1526,7 +1708,6 @@ app.patch(
     }
 );
 
-// 🔧 FIX: реальное удаление активности (вместе с вопросами, фото и прогрессом)
 app.delete('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
 
@@ -1597,7 +1778,6 @@ app.get('/api/teacher/submissions', requireTeacher, async (req, res) => {
     res.json({ submissions: result });
 });
 
-// 🔧 FIX: поддержка вердикта (1 — верно, 2 — неверно, 0 — сброс)
 app.patch(
     '/api/teacher/completions/check',
     requireTeacher,
@@ -1681,6 +1861,7 @@ app.use((err, req, res, next) => {
         await dbReady;
         await teacherDbReady;
         await ensureTeacherExists();
+        await ensureJournalTable();
 
         app.listen(port, '0.0.0.0', () =>
             console.log(`🚀 http://localhost:${port}`)

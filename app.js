@@ -22,6 +22,7 @@ let state = {
 
 let _allActivities = [];
 let _allLectures = [];
+let _journalStudents = [];
 
 let _tempQuestions = [];
 let _editTempQuestions = [];
@@ -54,15 +55,10 @@ function formatDate(dateStr) {
     try {
         const d = new Date(dateStr.replace(' ', 'T') + 'Z');
         return d.toLocaleString('ru-RU', {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
+            day: '2-digit', month: '2-digit', year: 'numeric',
+            hour: '2-digit', minute: '2-digit'
         });
-    } catch (e) {
-        return dateStr;
-    }
+    } catch (e) { return dateStr; }
 }
 
 function formatTime(sec) {
@@ -77,83 +73,28 @@ async function api(path, opts = {}) {
         ...opts
     });
     let data = null;
-    try {
-        data = await res.json();
-    } catch (e) {}
+    try { data = await res.json(); } catch (e) {}
     return { ok: res.ok, data: data || {}, status: res.status };
 }
 
 function getFileIcon(fileName) {
     if (!fileName) return null;
     const ext = fileName.split('.').pop().toLowerCase();
-
-    if (['pdf'].includes(ext)) {
-        return { icon: 'fa-file-pdf', color: 'text-blush-500', bg: 'bg-blush-50' };
-    }
-    if (['doc', 'docx'].includes(ext)) {
-        return { icon: 'fa-file-word', color: 'text-lav-500', bg: 'bg-lav-50' };
-    }
-    if (['xls', 'xlsx'].includes(ext)) {
-        return { icon: 'fa-file-excel', color: 'text-lav-600', bg: 'bg-lav-50' };
-    }
-    if (['zip', 'rar', '7z', 'tar'].includes(ext)) {
-        return { icon: 'fa-file-archive', color: 'text-sand-500', bg: 'bg-sand-100' };
-    }
-    if (['py', 'js', 'ts'].includes(ext)) {
-        return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
-    }
-    if (['html', 'css', 'json'].includes(ext)) {
-        return { icon: 'fa-file-code', color: 'text-peach-600', bg: 'bg-peach-50' };
-    }
+    if (['pdf'].includes(ext)) return { icon: 'fa-file-pdf', color: 'text-blush-500', bg: 'bg-blush-50' };
+    if (['doc', 'docx'].includes(ext)) return { icon: 'fa-file-word', color: 'text-lav-500', bg: 'bg-lav-50' };
+    if (['xls', 'xlsx'].includes(ext)) return { icon: 'fa-file-excel', color: 'text-lav-600', bg: 'bg-lav-50' };
+    if (['zip', 'rar', '7z', 'tar'].includes(ext)) return { icon: 'fa-file-archive', color: 'text-sand-500', bg: 'bg-sand-100' };
+    if (['py', 'js', 'ts'].includes(ext)) return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
+    if (['html', 'css', 'json'].includes(ext)) return { icon: 'fa-file-code', color: 'text-peach-600', bg: 'bg-peach-50' };
     return { icon: 'fa-file', color: 'text-mute', bg: 'bg-sand-100' };
 }
 
 const TYPE_CONFIG = {
-    custom: {
-        label: 'Задача',
-        icon: 'fa-pen-fancy',
-        bg: 'bg-lav-50',
-        border: 'border-lav-200',
-        text: 'text-lav-700',
-        iconBg: 'bg-lav-100',
-        badge: 'badge-lav'
-    },
-    cipher: {
-        label: 'Шифры',
-        icon: 'fa-key',
-        bg: 'bg-peach-50',
-        border: 'border-peach-200',
-        text: 'text-peach-700',
-        iconBg: 'bg-peach-100',
-        badge: 'badge-rose'
-    },
-    quiz: {
-        label: 'Квиз',
-        icon: 'fa-question',
-        bg: 'bg-blush-50',
-        border: 'border-blush-200',
-        text: 'text-blush-700',
-        iconBg: 'bg-blush-100',
-        badge: 'badge-rose'
-    },
-    game: {
-        label: 'Своя игра',
-        icon: 'fa-dice',
-        bg: 'bg-sand-200',
-        border: 'border-sand-300',
-        text: 'text-ink',
-        iconBg: 'bg-sand-300',
-        badge: 'badge-neutral'
-    },
-    test: {
-        label: 'Тест',
-        icon: 'fa-square-check',
-        bg: 'bg-peach-100',
-        border: 'border-peach-300',
-        text: 'text-peach-700',
-        iconBg: 'bg-peach-200',
-        badge: 'badge-mint'
-    }
+    custom: { label: 'Задача', icon: 'fa-pen-fancy', bg: 'bg-lav-50', border: 'border-lav-200', text: 'text-lav-700', iconBg: 'bg-lav-100', badge: 'badge-lav' },
+    cipher: { label: 'Шифры', icon: 'fa-key', bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100', badge: 'badge-rose' },
+    quiz:   { label: 'Квиз',   icon: 'fa-question', bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100', badge: 'badge-rose' },
+    game:   { label: 'Своя игра', icon: 'fa-dice', bg: 'bg-sand-200', border: 'border-sand-300', text: 'text-ink', iconBg: 'bg-sand-300', badge: 'badge-neutral' },
+    test:   { label: 'Тест',   icon: 'fa-square-check', bg: 'bg-peach-100', border: 'border-peach-300', text: 'text-peach-700', iconBg: 'bg-peach-200', badge: 'badge-mint' }
 };
 
 function skeletonCards(count = 4, aspect = 'aspect-square') {
@@ -165,9 +106,7 @@ function skeletonCards(count = 4, aspect = 'aspect-square') {
 function emptyState(icon, title, text, ctaHtml = '') {
     return `
         <div class="empty-state">
-            <div class="empty-state-icon">
-                <i class="fas ${icon}"></i>
-            </div>
+            <div class="empty-state-icon"><i class="fas ${icon}"></i></div>
             <div class="empty-state-title">${title}</div>
             <div class="empty-state-text">${text}</div>
             ${ctaHtml ? `<div class="mt-4">${ctaHtml}</div>` : ''}
@@ -178,18 +117,15 @@ function emptyState(icon, title, text, ctaHtml = '') {
 // ============ МОДАЛКА ПРОСМОТРА ФОТО ============
 function openPhotoModal(src) {
     document.getElementById('photoModal')?.remove();
-
     const modal = document.createElement('div');
     modal.id = 'photoModal';
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
             <div class="relative max-w-5xl max-h-[92vh]">
-                <img src="${src}"
-                     class="max-w-full max-h-[92vh] rounded-2xl shadow-2xl bg-white" />
+                <img src="${src}" class="max-w-full max-h-[92vh] rounded-2xl shadow-2xl bg-white" />
                 <button onclick="document.getElementById('photoModal').remove()"
                         class="btn-icon absolute -top-3 -right-3 shadow-lg"
-                        style="background:#fff; border-radius:9999px;"
-                        title="Закрыть">
+                        style="background:#fff; border-radius:9999px;" title="Закрыть">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
@@ -206,12 +142,11 @@ function renderHeader() {
     const homePage = isTeacher ? 'teacher-materials' : 'materials';
 
     const navTeacher = [
-        { page: 'teacher-students', icon: 'fa-users', label: 'Студенты' },
+        { page: 'teacher-students', icon: 'fa-clipboard-list', label: 'Журнал' },
         { page: 'teacher-materials', icon: 'fa-book', label: 'Материалы' },
         { page: 'teacher-submissions', icon: 'fa-camera', label: 'Проверка' },
         { page: 'teacher', icon: 'fa-user-circle', label: 'Кабинет' }
     ];
-
     const navStudent = [
         { page: 'materials', icon: 'fa-book-open', label: 'Материалы', match: ['materials', 'activity'] },
         { page: 'leaderboard', icon: 'fa-trophy', label: 'Рейтинг' },
@@ -219,11 +154,8 @@ function renderHeader() {
     ];
 
     const nav = isTeacher ? navTeacher : navStudent;
-
     const navHtml = nav.map(item => {
-        const active =
-            state.currentPage === item.page ||
-            (item.match && item.match.includes(state.currentPage));
+        const active = state.currentPage === item.page || (item.match && item.match.includes(state.currentPage));
         return `
             <button onclick="navigate('${item.page}')"
                     class="segmented-item ${active ? 'active' : ''}">
@@ -253,11 +185,8 @@ function renderHeader() {
                             </div>
                         </div>
                     </button>
-
                     <div class="flex items-center gap-2 sm:gap-3">
-                        <div class="segmented">
-                            ${navHtml}
-                        </div>
+                        <div class="segmented">${navHtml}</div>
                         <button onclick="logout()" class="btn-icon" title="Выйти">
                             <i class="fas fa-sign-out-alt"></i>
                         </button>
@@ -271,14 +200,12 @@ function renderHeader() {
 // ============ ЛОГИН ============
 function renderLoginPage() {
     const isStudent = state.loginRole === 'student';
-
     return `
         <div class="min-h-screen flex items-center justify-center p-4 relative"
              style="background:
                  radial-gradient(700px 400px at 15% 15%, rgba(252, 231, 243, 0.7), transparent 60%),
                  radial-gradient(700px 400px at 85% 85%, rgba(243, 232, 255, 0.55), transparent 60%),
-                 var(--cream-50);
-             ">
+                 var(--cream-50);">
             <div class="relative w-full max-w-md z-10 fade-in">
                 <div class="panel p-8">
                     <div class="text-center mb-8">
@@ -291,43 +218,34 @@ function renderLoginPage() {
                     </div>
 
                     <div class="segmented w-full mb-6" style="display:flex;">
-                        <button type="button"
-                                onclick="switchLoginRole('student')"
+                        <button type="button" onclick="switchLoginRole('student')"
                                 class="segmented-item flex-1 justify-center ${isStudent ? 'active' : ''}">
                             <i class="fas fa-user-graduate"></i> Студент
                         </button>
-                        <button type="button"
-                                onclick="switchLoginRole('teacher')"
+                        <button type="button" onclick="switchLoginRole('teacher')"
                                 class="segmented-item flex-1 justify-center ${!isStudent ? 'active' : ''}">
                             <i class="fas fa-chalkboard-teacher"></i> Преподаватель
                         </button>
                     </div>
 
                     <form id="loginForm" class="space-y-4">
-                        <div id="loginError"
-                             class="hidden p-3 rounded-xl text-sm"
-                             style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                        </div>
+                        <div id="loginError" class="hidden p-3 rounded-xl text-sm"
+                             style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);"></div>
 
                         <div class="form-group mb-0">
                             <label class="form-label">Логин (Фамилия и имя)</label>
-                            <input type="text" id="loginUsername"
-                                   class="form-input"
-                                   placeholder="Иванов Иван"
-                                   autocomplete="username" required />
+                            <input type="text" id="loginUsername" class="form-input"
+                                   placeholder="Иванов Иван" autocomplete="username" required />
                         </div>
 
                         <div class="form-group mb-0">
                             <label class="form-label">Пароль</label>
-                            <input type="password" id="loginPassword"
-                                   class="form-input"
-                                   placeholder="••••••••"
-                                   autocomplete="current-password" required />
+                            <input type="password" id="loginPassword" class="form-input"
+                                   placeholder="••••••••" autocomplete="current-password" required />
                         </div>
 
                         <button type="submit" class="btn btn-primary btn-lg btn-block">
-                            <i class="fas fa-sign-in-alt"></i>
-                            Войти
+                            <i class="fas fa-sign-in-alt"></i> Войти
                         </button>
 
                         ${isStudent ? `
@@ -335,13 +253,11 @@ function renderLoginPage() {
                             <p class="text-mute text-sm">
                                 Нет аккаунта?
                                 <a href="#" onclick="event.preventDefault(); navigate('register')"
-                                   class="font-semibold"
-                                   style="color:var(--rose-500); text-decoration:none;">
+                                   class="font-semibold" style="color:var(--rose-500); text-decoration:none;">
                                     Создать аккаунт
                                 </a>
                             </p>
-                        </div>
-                        ` : ''}
+                        </div>` : ''}
                     </form>
                 </div>
             </div>
@@ -356,8 +272,7 @@ function renderRegisterPage() {
              style="background:
                  radial-gradient(700px 400px at 15% 15%, rgba(243, 232, 255, 0.7), transparent 60%),
                  radial-gradient(700px 400px at 85% 85%, rgba(252, 231, 243, 0.55), transparent 60%),
-                 var(--cream-50);
-             ">
+                 var(--cream-50);">
             <div class="relative w-full max-w-md z-10 fade-in">
                 <div class="panel p-8">
                     <div class="text-center mb-6">
@@ -372,8 +287,7 @@ function renderRegisterPage() {
                     <div class="p-4 rounded-xl text-sm mb-6"
                          style="background: var(--rose-50); border: 1px solid var(--rose-200); color: var(--rose-700);">
                         <div class="font-bold flex items-center gap-2 mb-1">
-                            <i class="fas fa-triangle-exclamation"></i>
-                            Важно запомнить
+                            <i class="fas fa-triangle-exclamation"></i> Важно запомнить
                         </div>
                         <div style="font-weight: 500; font-size: 13px; line-height: 1.5;">
                             Логин и пароль восстановить <b>невозможно</b> —
@@ -382,17 +296,13 @@ function renderRegisterPage() {
                     </div>
 
                     <form id="registerForm" class="space-y-4">
-                        <div id="registerError"
-                             class="hidden p-3 rounded-xl text-sm"
-                             style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                        </div>
+                        <div id="registerError" class="hidden p-3 rounded-xl text-sm"
+                             style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);"></div>
 
                         <div class="form-group mb-0">
                             <label class="form-label">Фамилия и имя (это будет ваш логин)</label>
-                            <input type="text" id="registerUsername"
-                                   class="form-input"
-                                   placeholder="Иванов Иван"
-                                   autocomplete="username" required />
+                            <input type="text" id="registerUsername" class="form-input"
+                                   placeholder="Иванов Иван" autocomplete="username" required />
                             <div class="text-xs text-mute mt-1">
                                 Сначала фамилия, затем имя. По этой записи вас будет видно в списке группы.
                             </div>
@@ -417,31 +327,25 @@ function renderRegisterPage() {
 
                         <div class="form-group mb-0">
                             <label class="form-label">Пароль</label>
-                            <input type="password" id="registerPassword"
-                                   class="form-input"
-                                   placeholder="минимум 6 символов"
-                                   autocomplete="new-password" required />
+                            <input type="password" id="registerPassword" class="form-input"
+                                   placeholder="минимум 6 символов" autocomplete="new-password" required />
                         </div>
 
                         <div class="form-group mb-0">
                             <label class="form-label">Подтверждение пароля</label>
-                            <input type="password" id="registerConfirmPassword"
-                                   class="form-input"
-                                   placeholder="повтори пароль"
-                                   autocomplete="new-password" required />
+                            <input type="password" id="registerConfirmPassword" class="form-input"
+                                   placeholder="повтори пароль" autocomplete="new-password" required />
                         </div>
 
                         <button type="submit" class="btn btn-primary btn-lg btn-block">
-                            <i class="fas fa-user-plus"></i>
-                            Создать аккаунт
+                            <i class="fas fa-user-plus"></i> Создать аккаунт
                         </button>
 
                         <div class="text-center pt-4" style="border-top:1px solid var(--line);">
                             <p class="text-mute text-sm">
                                 Есть аккаунт?
                                 <a href="#" onclick="event.preventDefault(); navigate('login')"
-                                   class="font-semibold"
-                                   style="color:var(--rose-500); text-decoration:none;">
+                                   class="font-semibold" style="color:var(--rose-500); text-decoration:none;">
                                     Войти
                                 </a>
                             </p>
@@ -461,9 +365,7 @@ function renderProfilePage() {
     return `
         <div class="page-wrap fade-in">
             <div class="page-header">
-                <div class="page-header-icon">
-                    <i class="fas fa-user"></i>
-                </div>
+                <div class="page-header-icon"><i class="fas fa-user"></i></div>
                 <div class="page-header-text">
                     <h1>Профиль</h1>
                     <p>Личные данные и безопасность аккаунта</p>
@@ -489,15 +391,10 @@ function renderProfilePage() {
                                 </div>
                             </div>
 
-                            <div class="p-5 rounded-2xl"
-                                 style="background:var(--cream-50); border:1px solid var(--line);">
+                            <div class="p-5 rounded-2xl" style="background:var(--cream-50); border:1px solid var(--line);">
                                 <div class="flex items-center justify-between mb-3">
-                                    <span class="text-xs uppercase tracking-wider font-bold"
-                                          style="color: var(--mute);">
-                                        Опыт
-                                    </span>
-                                    <span class="font-extrabold"
-                                          style="font-size: 1.8rem; color: var(--rose-500); line-height: 1;">
+                                    <span class="text-xs uppercase tracking-wider font-bold" style="color: var(--mute);">Опыт</span>
+                                    <span class="font-extrabold" style="font-size: 1.8rem; color: var(--rose-500); line-height: 1;">
                                         ${state.experience} <span style="font-size: .9rem;">XP</span>
                                     </span>
                                 </div>
@@ -516,45 +413,103 @@ function renderProfilePage() {
                     <div class="panel">
                         <div class="panel-header">
                             <h3 class="flex items-center gap-2">
-                                <i class="fas fa-key" style="color: var(--rose-400);"></i>
-                                Смена пароля
+                                <i class="fas fa-key" style="color: var(--rose-400);"></i> Смена пароля
                             </h3>
                         </div>
                         <div class="panel-body">
                             <form id="changePasswordForm" class="space-y-4">
-                                <div id="changePassError"
-                                     class="hidden p-3 rounded-xl text-sm"
-                                     style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                                </div>
-                                <div id="changePassSuccess"
-                                     class="hidden p-3 rounded-xl text-sm"
-                                     style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
-                                </div>
+                                <div id="changePassError" class="hidden p-3 rounded-xl text-sm"
+                                     style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);"></div>
+                                <div id="changePassSuccess" class="hidden p-3 rounded-xl text-sm"
+                                     style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);"></div>
 
                                 <div class="form-group mb-0">
                                     <label class="form-label">Текущий пароль</label>
-                                    <input type="password" id="currentPassword"
-                                           class="form-input"
+                                    <input type="password" id="currentPassword" class="form-input"
                                            placeholder="Введите текущий пароль" required />
                                 </div>
 
                                 <div class="form-group mb-0">
                                     <label class="form-label">Новый пароль</label>
-                                    <input type="password" id="newPassword"
-                                           class="form-input"
+                                    <input type="password" id="newPassword" class="form-input"
                                            placeholder="Минимум 6 символов" required />
                                 </div>
 
                                 <button type="submit" class="btn btn-primary btn-block">
-                                    <i class="fas fa-save"></i>
-                                    Обновить пароль
+                                    <i class="fas fa-save"></i> Обновить пароль
                                 </button>
                             </form>
                         </div>
                     </div>
                 </div>
             </div>
+
+            <div class="panel mt-6">
+                <div class="panel-header">
+                    <h3 class="flex items-center gap-2" style="margin:0;">
+                        <i class="fas fa-clipboard-list" style="color: var(--rose-400);"></i>
+                        Журнал (баллы и оценка)
+                    </h3>
+                </div>
+                <div class="panel-body" id="studentJournal">
+                    <div class="skeleton skeleton-line" style="width:50%;"></div>
+                </div>
+            </div>
         </div>
+    `;
+}
+
+async function loadStudentJournal() {
+    const c = document.getElementById('studentJournal');
+    if (!c) return;
+
+    const { ok, data } = await api('/api/profile/journal');
+    if (!ok) {
+        c.innerHTML = '<div class="text-mute">Не удалось загрузить журнал</div>';
+        return;
+    }
+
+    const { total_points, grade, entries } = data;
+
+    c.innerHTML = `
+        <div class="flex items-center gap-3 mb-4 flex-wrap">
+            <span class="badge badge-rose" style="padding:8px 14px; font-size:14px;">
+                <i class="fas fa-star"></i> ${total_points} балл.
+            </span>
+            <span class="badge badge-mint" style="padding:8px 14px; font-size:14px;">
+                <i class="fas fa-medal"></i> Оценка: ${grade}
+            </span>
+        </div>
+        ${entries.length ? `
+            <div class="overflow-x-auto">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Дата</th>
+                            <th>Баллы</th>
+                            <th>Тип</th>
+                            <th>Комментарий</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${entries.map(e => `
+                            <tr>
+                                <td class="text-xs text-mute">${escapeHtml(formatDate(e.created_at))}</td>
+                                <td>
+                                    <span class="badge ${e.type === 'visit' ? 'badge-mint' : 'badge-rose'}">
+                                        ${e.points > 0 ? '+' : ''}${e.points}
+                                    </span>
+                                </td>
+                                <td class="text-xs text-mute">
+                                    ${e.type === 'visit' ? 'Посещение' : 'Активность'}
+                                </td>
+                                <td>${escapeHtml(e.comment || '—')}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        ` : '<div class="text-mute">Записей пока нет</div>'}
     `;
 }
 
@@ -572,9 +527,7 @@ function renderMaterialsPage() {
     return `
         <div class="page-wrap fade-in">
             <div class="page-header">
-                <div class="page-header-icon">
-                    <i class="fas fa-book-open"></i>
-                </div>
+                <div class="page-header-icon"><i class="fas fa-book-open"></i></div>
                 <div class="page-header-text grow">
                     <h1>Учебный материал</h1>
                     <p>Группа ${state.userMeta ? escapeHtml(state.userMeta.group).replace('-', '.') : ''}</p>
@@ -592,7 +545,6 @@ function renderMaterialsPage() {
                     </div>
                     <h2 style="margin:0;">Теория</h2>
                 </div>
-
                 <div id="lecturesList"
                      class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3">
                     ${skeletonCards(6)}
@@ -688,7 +640,6 @@ async function openLecture(id) {
         alert('Не удалось загрузить лекцию');
         return;
     }
-
     if (data.file_name) {
         const fileUrl = `/lectures/${encodeURIComponent(data.file_name)}`;
         showLectureModal(data.title, fileUrl, null, data.file_name);
@@ -715,15 +666,8 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
                         Загрузка лекции...
                     </div>
                 </div>
-            </div>
-        `
-        : `
-            <div class="modal-body">
-                <p class="text-ink whitespace-pre-wrap leading-relaxed text-lg" style="margin:0;">
-                    ${escapeHtml(textContent)}
-                </p>
-            </div>
-        `;
+            </div>`
+        : `<div class="modal-body"><p class="text-ink whitespace-pre-wrap leading-relaxed text-lg" style="margin:0;">${escapeHtml(textContent)}</p></div>`;
 
     const actionsHtml = pdfUrl
         ? `
@@ -734,9 +678,7 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
             <a href="${pdfUrl}" target="_blank" rel="noopener"
                class="btn btn-secondary btn-sm">
                 <i class="fas fa-external-link-alt"></i> Открыть
-            </a>
-        `
-        : '';
+            </a>` : '';
 
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) closeLectureModal()">
@@ -764,28 +706,19 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
 async function renderPdfInModal(url) {
     const container = document.getElementById('pdfContainer');
     const loader = document.getElementById('pdfLoader');
-
     if (!container || !window.pdfjsLib) return;
 
     try {
         const pdf = await pdfjsLib.getDocument(url).promise;
-
         for (let i = 1; i <= pdf.numPages; i++) {
             const page = await pdf.getPage(i);
             const viewport = page.getViewport({ scale: 1.5 });
-
             const canvas = document.createElement('canvas');
             canvas.height = viewport.height;
             canvas.width = viewport.width;
             canvas.className = 'max-w-full h-auto bg-white shadow-md rounded-lg';
-
             container.appendChild(canvas);
-
-            await page.render({
-                canvasContext: canvas.getContext('2d'),
-                viewport
-            }).promise;
-
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
             if (i === 1 && loader) loader.style.display = 'none';
         }
     } catch (error) {
@@ -794,8 +727,7 @@ async function renderPdfInModal(url) {
                 <div class="card px-4 py-3 font-bold" style="color:var(--coral-500);">
                     <i class="fas fa-exclamation-triangle mr-2"></i>
                     Ошибка отображения PDF
-                </div>
-            `;
+                </div>`;
         }
     }
 }
@@ -807,7 +739,6 @@ function closeLectureModal() {
 
 function setFilter(type) {
     state.activityFilter = type;
-
     document.querySelectorAll('#activityFilters .tab-btn').forEach(btn => {
         if ((btn.getAttribute('onclick') || '').includes(`'${type}'`)) {
             btn.classList.add('active');
@@ -815,7 +746,6 @@ function setFilter(type) {
             btn.classList.remove('active');
         }
     });
-
     renderActivityGrid();
 }
 
@@ -829,11 +759,7 @@ function renderActivityGrid() {
     }
 
     if (!filtered.length) {
-        grid.innerHTML = emptyState(
-            'fa-inbox',
-            'В этой категории пока пусто',
-            'Попробуйте выбрать другой фильтр'
-        );
+        grid.innerHTML = emptyState('fa-inbox', 'В этой категории пока пусто', 'Попробуйте выбрать другой фильтр');
         return;
     }
 
@@ -859,15 +785,12 @@ function renderActivityGrid() {
                 </div>
 
                 <div class="z-10 relative">
-                    <span class="text-[10px] uppercase tracking-wider font-bold opacity-70">
-                        ${cfg.label}
-                    </span>
+                    <span class="text-[10px] uppercase tracking-wider font-bold opacity-70">${cfg.label}</span>
                     <h3 class="font-bold text-ink text-sm mt-1 line-clamp-2 leading-snug" style="margin:0;">
                         ${escapeHtml(a.title)}
                     </h3>
                     <div class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold bg-white/80 rounded-full px-2 py-1 text-ink">
-                        <i class="fas fa-star text-peach-400"></i>
-                        ${a.xp || 10} XP
+                        <i class="fas fa-star text-peach-400"></i> ${a.xp || 10} XP
                     </div>
                 </div>
             </button>
@@ -879,8 +802,7 @@ function renderActivityGrid() {
 function renderActivityPage() {
     return `
         <div class="page-wrap fade-in" style="max-width: 960px;">
-            <button onclick="navigate('materials')"
-                    class="btn btn-ghost btn-sm mb-4">
+            <button onclick="navigate('materials')" class="btn btn-ghost btn-sm mb-4">
                 <i class="fas fa-arrow-left"></i> Назад к материалам
             </button>
             <div id="activityContent">
@@ -898,10 +820,7 @@ function renderActivityPage() {
 }
 
 async function loadActivity() {
-    if (!state.activityId) {
-        navigate('materials');
-        return;
-    }
+    if (!state.activityId) { navigate('materials'); return; }
 
     const { ok, data } = await api(`/api/activities/${state.activityId}`);
     const container = document.getElementById('activityContent');
@@ -912,8 +831,7 @@ async function loadActivity() {
             <div class="panel p-8 text-center" style="color:var(--coral-500);">
                 <i class="fas fa-exclamation-triangle text-3xl mb-3"></i>
                 <div class="font-bold">Не удалось загрузить активность</div>
-            </div>
-        `;
+            </div>`;
         return;
     }
 
@@ -933,9 +851,7 @@ async function loadActivity() {
                         <i class="fas ${fileIcon.icon}"></i>
                     </div>
                     <div class="min-w-0">
-                        <div class="font-bold text-ink truncate">
-                            ${escapeHtml(data.file_name)}
-                        </div>
+                        <div class="font-bold text-ink truncate">${escapeHtml(data.file_name)}</div>
                         <div class="text-xs text-mute">Прикрепленный файл</div>
                     </div>
                 </div>
@@ -944,8 +860,7 @@ async function loadActivity() {
                    class="btn btn-secondary btn-sm shrink-0">
                     <i class="fas fa-download"></i> Скачать
                 </a>
-            </div>
-        `;
+            </div>`;
     } else if (data.file_name) {
         downloadBtn = `
             <div class="mt-6 p-4 rounded-2xl flex items-center justify-between gap-4 flex-wrap"
@@ -956,9 +871,7 @@ async function loadActivity() {
                         <i class="fas ${fileIcon.icon}"></i>
                     </div>
                     <div class="min-w-0">
-                        <div class="font-bold text-ink truncate">
-                            ${escapeHtml(data.file_name)}
-                        </div>
+                        <div class="font-bold text-ink truncate">${escapeHtml(data.file_name)}</div>
                         <div class="text-xs text-mute">Файл из папки tasks</div>
                     </div>
                 </div>
@@ -967,8 +880,7 @@ async function loadActivity() {
                    class="btn btn-secondary btn-sm shrink-0">
                     <i class="fas fa-download"></i> Скачать
                 </a>
-            </div>
-        `;
+            </div>`;
     }
 
     let photoBlock = '';
@@ -977,15 +889,11 @@ async function loadActivity() {
             <div class="mt-6 p-4 rounded-2xl"
                  style="border:1px solid var(--line); background:var(--cream-50);">
                 <h3 class="font-bold text-ink mb-3 flex items-center gap-2">
-                    <i class="fas fa-camera" style="color:var(--rose-400);"></i>
-                    Фото решения
+                    <i class="fas fa-camera" style="color:var(--rose-400);"></i> Фото решения
                 </h3>
                 <div id="photosList" class="flex flex-wrap gap-2 mb-2"></div>
-                <div class="text-sm text-mute">
-                    Фото можно прикрепить при отправке ответа.
-                </div>
-            </div>
-        `;
+                <div class="text-sm text-mute">Фото можно прикрепить при отправке ответа.</div>
+            </div>`;
     }
 
     let actionHtml = '';
@@ -996,52 +904,35 @@ async function loadActivity() {
                     style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
                    <i class="fas fa-info-circle mr-1"></i>
                    Вы уже проходили этот тест. Повторное прохождение не начисляет XP.
-               </div>`
-            : '';
+               </div>` : '';
 
         const timerHtml =
             data.type === 'quiz' && data.time_limit
                 ? `<div class="mb-4 p-3 rounded-xl text-center font-bold text-xl"
                         style="background:var(--rose-50); border:1px solid var(--rose-200); color:var(--rose-600);">
                        Осталось: <span id="quizTimer">--:--</span>
-                   </div>`
-                : '';
+                   </div>` : '';
 
         const questionsHtml = data.questions.map((q, i) => {
             const isText = (q.question_type || 'choice') === 'text';
-
             let body = '';
             if (isText) {
-                body = `
-                    <textarea name="q_${q.id}"
-                              rows="2"
-                              class="form-textarea"
-                              placeholder="Введите ответ"></textarea>
-                `;
+                body = `<textarea name="q_${q.id}" rows="2" class="form-textarea" placeholder="Введите ответ"></textarea>`;
             } else {
                 body = (q.options || []).map((opt, optIdx) => `
                     <label class="flex items-center gap-3 p-3 rounded-xl cursor-pointer transition"
                            style="background:var(--white); border:1px solid var(--line);">
-                        <input type="radio"
-                               name="q_${q.id}"
-                               value="${optIdx}"
-                               class="form-radio" />
+                        <input type="radio" name="q_${q.id}" value="${optIdx}" class="form-radio" />
                         <span class="text-ink">${escapeHtml(opt)}</span>
-                    </label>
-                `).join('');
+                    </label>`).join('');
             }
-
             return `
                 <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
                     <div class="font-bold text-ink mb-3 text-lg">
-                        <span class="chip" style="margin-right:8px;">#${i + 1}</span>
-                        ${escapeHtml(q.text)}
+                        <span class="chip" style="margin-right:8px;">#${i + 1}</span> ${escapeHtml(q.text)}
                     </div>
-                    <div class="space-y-2">
-                        ${body}
-                    </div>
-                </div>
-            `;
+                    <div class="space-y-2">${body}</div>
+                </div>`;
         }).join('');
 
         actionHtml = `
@@ -1051,53 +942,41 @@ async function loadActivity() {
                     <i class="fas fa-expand"></i> На весь экран
                 </button>
             </div>
-
             <div id="testFullscreenContainer" class="bg-white rounded-xl p-4">
                 ${timerHtml}
-                <div class="space-y-4" id="testQuestions">
-                    ${questionsHtml}
-                </div>
+                <div class="space-y-4" id="testQuestions">${questionsHtml}</div>
             </div>
-
             <button onclick="submitTestAnswers()" class="btn btn-primary btn-lg btn-block mt-4">
                 <i class="fas fa-paper-plane"></i> Отправить ответы
             </button>
-            <div id="testResult" class="mt-4"></div>
-        `;
+            <div id="testResult" class="mt-4"></div>`;
     } else if (data.completed) {
         actionHtml = `
             <div class="flex items-center gap-3 font-bold text-lg p-4 rounded-2xl"
                  style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
                 <i class="fas fa-check-circle text-2xl"></i>
                 Задача решена
-            </div>
-        `;
+            </div>`;
     } else if (isCustom) {
         actionHtml = `
             <div class="form-group">
                 <label class="form-label">Введите ответ:</label>
-                <input type="text" id="customAnswerInput"
-                       class="form-input"
-                       placeholder="Ваш ответ" />
+                <input type="text" id="customAnswerInput" class="form-input" placeholder="Ваш ответ" />
             </div>
-
             <div class="form-group">
                 <label class="form-label">Фото решения (необязательно):</label>
                 <input type="file" id="taskPhotoInput" accept="image/*" multiple
                        class="form-input" style="padding: 8px 12px; font-size: 13px;" />
             </div>
-
             <button onclick="submitCustomTask()" class="btn btn-primary btn-lg btn-block">
                 <i class="fas fa-paper-plane"></i> Отправить ответ
             </button>
-            <div id="customAnswerResult" class="mt-4"></div>
-        `;
+            <div id="customAnswerResult" class="mt-4"></div>`;
     } else {
         actionHtml = `
             <button onclick="completeActivity()" class="btn btn-primary btn-lg btn-block">
                 <i class="fas fa-check"></i> Отметить как выполненное
-            </button>
-        `;
+            </button>`;
     }
 
     container.innerHTML = `
@@ -1105,65 +984,42 @@ async function loadActivity() {
             <div class="p-6 sm:p-8"
                  style="border-bottom:1px solid var(--line); background: linear-gradient(135deg, var(--cream-50), #ffffff);">
                 <div class="inline-flex items-center gap-2 mb-3">
-                    <span class="badge ${cfg.badge}">
-                        <i class="fas ${cfg.icon}"></i> ${cfg.label}
-                    </span>
-                    <span class="badge badge-rose">
-                        <i class="fas fa-star"></i> ${data.xp || 10} XP
-                    </span>
+                    <span class="badge ${cfg.badge}"><i class="fas ${cfg.icon}"></i> ${cfg.label}</span>
+                    <span class="badge badge-rose"><i class="fas fa-star"></i> ${data.xp || 10} XP</span>
                 </div>
-                <h1 style="margin:0; font-size: 1.9rem;">
-                    ${escapeHtml(data.title)}
-                </h1>
+                <h1 style="margin:0; font-size: 1.9rem;">${escapeHtml(data.title)}</h1>
             </div>
-
             <div class="p-6 sm:p-8">
-                <p class="text-ink whitespace-pre-wrap leading-relaxed"
-                   style="font-size: 1.05rem; margin:0;">
+                <p class="text-ink whitespace-pre-wrap leading-relaxed" style="font-size: 1.05rem; margin:0;">
                     ${escapeHtml(data.description || 'Без описания')}
                 </p>
-
                 ${downloadBtn}
                 ${photoBlock}
-
                 <div class="mt-8 pt-6" style="border-top:1px solid var(--line);" id="activityAction">
                     ${actionHtml}
                 </div>
             </div>
-        </div>
-    `;
+        </div>`;
 
-    if (data.type === 'quiz' && data.time_limit) {
-        startQuizTimer(data.time_limit);
-    }
-
-    if (isCustom) {
-        loadTaskPhotos();
-    }
+    if (data.type === 'quiz' && data.time_limit) startQuizTimer(data.time_limit);
+    if (isCustom) loadTaskPhotos();
 }
 
 function toggleTestFullscreen() {
     const el = document.getElementById('testFullscreenContainer');
     if (!el) return;
-
-    if (!document.fullscreenElement) {
-        el.requestFullscreen().catch(() => {});
-    } else {
-        document.exitFullscreen();
-    }
+    if (!document.fullscreenElement) el.requestFullscreen().catch(() => {});
+    else document.exitFullscreen();
 }
 
 function startQuizTimer(seconds) {
     if (quizTimerInterval) clearInterval(quizTimerInterval);
-
     quizTimeLeft = seconds;
     const timerEl = document.getElementById('quizTimer');
     if (timerEl) timerEl.textContent = formatTime(quizTimeLeft);
-
     quizTimerInterval = setInterval(() => {
         quizTimeLeft--;
         if (timerEl) timerEl.textContent = formatTime(quizTimeLeft);
-
         if (quizTimeLeft <= 0) {
             clearInterval(quizTimerInterval);
             quizTimerInterval = null;
@@ -1173,45 +1029,27 @@ function startQuizTimer(seconds) {
 }
 
 async function submitTestAnswers(auto = false) {
-    if (quizTimerInterval) {
-        clearInterval(quizTimerInterval);
-        quizTimerInterval = null;
-    }
+    if (quizTimerInterval) { clearInterval(quizTimerInterval); quizTimerInterval = null; }
 
     const data = await api(`/api/activities/${state.activityId}`);
     if (!data.ok) return;
 
     const answers = data.data.questions.map(q => {
         const isText = (q.question_type || 'choice') === 'text';
-
         if (isText) {
             const el = document.querySelector(`[name="q_${q.id}"]`);
-            return {
-                id: q.id,
-                answer: el ? el.value.trim() : ''
-            };
+            return { id: q.id, answer: el ? el.value.trim() : '' };
         }
-
         const checked = document.querySelector(`input[name="q_${q.id}"]:checked`);
-        return {
-            id: q.id,
-            answer: checked ? Number(checked.value) : -1
-        };
+        return { id: q.id, answer: checked ? Number(checked.value) : -1 };
     });
 
     if (!auto) {
-        const hasEmpty = answers.some(a =>
-            a.answer === -1 || a.answer === '' || a.answer === null
-        );
-        if (hasEmpty) {
-            alert('Ответьте на все вопросы!');
-            return;
-        }
+        const hasEmpty = answers.some(a => a.answer === -1 || a.answer === '' || a.answer === null);
+        if (hasEmpty) { alert('Ответьте на все вопросы!'); return; }
     }
 
-    const elapsed = data.data.time_limit
-        ? data.data.time_limit - quizTimeLeft
-        : undefined;
+    const elapsed = data.data.time_limit ? data.data.time_limit - quizTimeLeft : undefined;
 
     const res = await api(`/api/activities/${state.activityId}/complete`, {
         method: 'POST',
@@ -1226,40 +1064,27 @@ async function submitTestAnswers(auto = false) {
             resultDiv.innerHTML = `
                 <div class="p-5 rounded-2xl text-center"
                      style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                    <div class="font-bold text-lg mb-1">
-                        ${res.data.message || 'Тест не пройден'}
-                    </div>
-                    <div>
-                        Правильных ответов:
-                        <strong>${res.data.score || 0}%</strong> (нужно 70%)
-                    </div>
-                    <button onclick="submitTestAnswers()"
-                            class="btn btn-danger mt-3">
+                    <div class="font-bold text-lg mb-1">${res.data.message || 'Тест не пройден'}</div>
+                    <div>Правильных ответов: <strong>${res.data.score || 0}%</strong> (нужно 70%)</div>
+                    <button onclick="submitTestAnswers()" class="btn btn-danger mt-3">
                         <i class="fas fa-redo"></i> Попробовать снова
                     </button>
-                </div>
-            `;
+                </div>`;
         }
     } else {
-        if (res.data.xp) {
-            state.experience += Number(res.data.xp) || 0;
-        }
-
+        if (res.data.xp) state.experience += Number(res.data.xp) || 0;
         if (actionDiv) {
             actionDiv.innerHTML = `
                 <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
                      style="background:var(--mint-50); border:1px solid var(--mint-200);">
                     <div style="font-size: 3.5rem;">🎉</div>
                     <div class="font-extrabold text-lg" style="color: var(--mint-500);">
-                        ${res.data.already
-                            ? 'Вы уже проходили этот тест'
-                            : `+${res.data.xp} XP · Результат: ${res.data.score}%`}
+                        ${res.data.already ? 'Вы уже проходили этот тест' : `+${res.data.xp} XP · Результат: ${res.data.score}%`}
                     </div>
                     <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
                         <i class="fas fa-check-circle"></i> Тест пройден
                     </div>
-                </div>
-            `;
+                </div>`;
         }
     }
 }
@@ -1267,11 +1092,7 @@ async function submitTestAnswers(auto = false) {
 async function submitCustomTask() {
     const input = document.getElementById('customAnswerInput');
     const answer = input ? input.value.trim() : '';
-
-    if (!answer) {
-        alert('Введите ответ');
-        return;
-    }
+    if (!answer) { alert('Введите ответ'); return; }
 
     const res = await api(`/api/activities/${state.activityId}/complete`, {
         method: 'POST',
@@ -1286,18 +1107,14 @@ async function submitCustomTask() {
             resultDiv.innerHTML = `
                 <div class="p-4 rounded-xl text-center"
                      style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                    <i class="fas fa-times-circle mr-1"></i>
-                    ${res.data.message || 'Неверный ответ'}
-                </div>
-            `;
+                    <i class="fas fa-times-circle mr-1"></i> ${res.data.message || 'Неверный ответ'}
+                </div>`;
         }
         return;
     }
 
     const photoInput = document.getElementById('taskPhotoInput');
-    if (photoInput && photoInput.files.length) {
-        await uploadTaskPhotosFromInput(photoInput);
-    }
+    if (photoInput && photoInput.files.length) await uploadTaskPhotosFromInput(photoInput);
 
     state.experience += Number(res.data.xp) || 0;
 
@@ -1306,64 +1123,39 @@ async function submitCustomTask() {
             <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
                  style="background:var(--mint-50); border:1px solid var(--mint-200);">
                 <div style="font-size: 3.5rem;">🎉</div>
-                <div class="font-extrabold text-lg" style="color: var(--mint-500);">
-                    +${res.data.xp} XP
-                </div>
+                <div class="font-extrabold text-lg" style="color: var(--mint-500);">+${res.data.xp} XP</div>
                 <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
                     <i class="fas fa-check-circle"></i> Задача решена
                 </div>
-            </div>
-        `;
+            </div>`;
     }
-
     loadTaskPhotos();
 }
 
 async function uploadTaskPhotosFromInput(input) {
     if (!input || !input.files.length) return;
-
-    if (input.files.length > 5) {
-        alert('Максимум 5 фото за раз');
-        return;
-    }
-
+    if (input.files.length > 5) { alert('Максимум 5 фото за раз'); return; }
     const photos = [];
-
     for (const file of input.files) {
-        if (file.size > 8 * 1024 * 1024) {
-            alert('Фото слишком большое (макс 8 МБ)');
-            return;
-        }
-
+        if (file.size > 8 * 1024 * 1024) { alert('Фото слишком большое (макс 8 МБ)'); return; }
         const base64 = await new Promise(resolve => {
             const reader = new FileReader();
             reader.onload = () => resolve(reader.result.split(',')[1]);
             reader.readAsDataURL(file);
         });
-
         photos.push({ name: file.name, data: base64 });
     }
-
     await api(`/api/activities/${state.activityId}/photos`, {
         method: 'POST',
         body: JSON.stringify({ photos })
     });
-
     input.value = '';
 }
 
 async function completeActivity() {
-    const { ok, data } = await api(`/api/activities/${state.activityId}/complete`, {
-        method: 'POST'
-    });
-
-    if (!ok) {
-        alert(data.message || 'Ошибка');
-        return;
-    }
-
+    const { ok, data } = await api(`/api/activities/${state.activityId}/complete`, { method: 'POST' });
+    if (!ok) { alert(data.message || 'Ошибка'); return; }
     const action = document.getElementById('activityAction');
-
     if (data.already) {
         if (action) {
             action.innerHTML = `
@@ -1371,27 +1163,21 @@ async function completeActivity() {
                      style="background:var(--cream-100); color:var(--mute);">
                     <i class="fas fa-check-circle text-2xl"></i>
                     Вы уже выполнили это задание
-                </div>
-            `;
+                </div>`;
         }
         return;
     }
-
     state.experience += Number(data.xp) || 0;
-
     if (action) {
         action.innerHTML = `
             <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
                  style="background:var(--mint-50); border:1px solid var(--mint-200);">
                 <div style="font-size: 3.5rem;">🎉</div>
-                <div class="font-extrabold text-lg" style="color: var(--mint-500);">
-                    +${data.xp} XP
-                </div>
+                <div class="font-extrabold text-lg" style="color: var(--mint-500);">+${data.xp} XP</div>
                 <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
                     <i class="fas fa-check-circle"></i> Задача решена
                 </div>
-            </div>
-        `;
+            </div>`;
     }
 }
 
@@ -1399,12 +1185,10 @@ async function loadTaskPhotos() {
     const res = await api(`/api/activities/${state.activityId}/photos`);
     const list = document.getElementById('photosList');
     if (!list) return;
-
     if (!res.ok || !res.data.photos || !res.data.photos.length) {
         list.innerHTML = '<span class="text-xs text-mute">Фото пока нет</span>';
         return;
     }
-
     list.innerHTML = res.data.photos.map(p => `
         <img src="data:image/jpeg;base64,${p.photo_data}"
              alt="${escapeHtml(p.photo_name)}"
@@ -1426,14 +1210,9 @@ function renderLeaderboardPage() {
                     <p>Топ-10 студентов по опыту</p>
                 </div>
             </div>
-
             <div id="leaderboardList" class="space-y-3">
-                <div class="card p-4">
-                    <div class="skeleton skeleton-line" style="width:30%;"></div>
-                </div>
-                <div class="card p-4">
-                    <div class="skeleton skeleton-line" style="width:40%;"></div>
-                </div>
+                <div class="card p-4"><div class="skeleton skeleton-line" style="width:30%;"></div></div>
+                <div class="card p-4"><div class="skeleton skeleton-line" style="width:40%;"></div></div>
             </div>
         </div>
     `;
@@ -1449,34 +1228,22 @@ async function loadLeaderboard() {
             <div class="panel p-8 text-center" style="color:var(--coral-500);">
                 <i class="fas fa-exclamation-triangle text-3xl mb-2"></i>
                 <div class="font-bold">Не удалось загрузить рейтинг</div>
-            </div>
-        `;
+            </div>`;
         return;
     }
-
     if (!data.leaders.length) {
-        container.innerHTML = emptyState(
-            'fa-users',
-            'Пока никого нет',
-            'В вашей группе ещё нет студентов с опытом'
-        );
+        container.innerHTML = emptyState('fa-users', 'Пока никого нет', 'В вашей группе ещё нет студентов с опытом');
         return;
     }
 
     const medals = ['🥇', '🥈', '🥉'];
-
     container.innerHTML = data.leaders.map((l, i) => {
         const isMe = Number(l.id) === Number(state.userId);
-
         return `
             <div class="card p-4 flex items-center gap-4"
-                 style="${isMe
-                     ? 'border-color:var(--rose-300); background: linear-gradient(135deg, var(--rose-50), #fff); box-shadow: 0 8px 24px -8px rgba(236,72,153,.35);'
-                     : ''}">
+                 style="${isMe ? 'border-color:var(--rose-300); background: linear-gradient(135deg, var(--rose-50), #fff); box-shadow: 0 8px 24px -8px rgba(236,72,153,.35);' : ''}">
                 <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg shrink-0"
-                     style="${i < 3
-                        ? 'background: linear-gradient(135deg, var(--rose-100), var(--rose-200)); color:var(--rose-600);'
-                        : 'background:var(--cream-100); color:var(--mute);'}">
+                     style="${i < 3 ? 'background: linear-gradient(135deg, var(--rose-100), var(--rose-200)); color:var(--rose-600);' : 'background:var(--cream-100); color:var(--mute);'}">
                     ${i < 3 ? medals[i] : i + 1}
                 </div>
                 <div class="grow">
@@ -1486,13 +1253,10 @@ async function loadLeaderboard() {
                     </div>
                 </div>
                 <div class="text-right shrink-0">
-                    <div class="font-extrabold text-lg" style="color:var(--rose-500); line-height:1;">
-                        ${l.experience}
-                    </div>
+                    <div class="font-extrabold text-lg" style="color:var(--rose-500); line-height:1;">${l.experience}</div>
                     <div class="text-[10px] uppercase tracking-wider text-mute font-bold">XP</div>
                 </div>
-            </div>
-        `;
+            </div>`;
     }).join('');
 }
 
@@ -1508,15 +1272,12 @@ function renderTeacherHome() {
             </div>
             <div class="font-bold text-ink">${title}</div>
             <div class="text-xs text-mute">${subtitle}</div>
-        </button>
-    `;
+        </button>`;
 
     return `
         <div class="page-wrap fade-in">
             <div class="page-header">
-                <div class="page-header-icon">
-                    <i class="fas fa-user-circle"></i>
-                </div>
+                <div class="page-header-icon"><i class="fas fa-user-circle"></i></div>
                 <div class="page-header-text">
                     <h1>Личный кабинет</h1>
                     <p>Статистика и настройки аккаунта преподавателя</p>
@@ -1554,12 +1315,11 @@ function renderTeacherHome() {
                     </div>
 
                     <div>
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3"
-                            style="margin-bottom: 12px;">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3" style="margin-bottom: 12px;">
                             Быстрый переход
                         </h3>
                         <div class="grid grid-cols-2 gap-4">
-                            ${quickBtn('teacher-students', 'fa-users', 'Студенты', 'Управление', {
+                            ${quickBtn('teacher-students', 'fa-clipboard-list', 'Журнал', 'Посещения и баллы', {
                                 bg: 'var(--lav-50)', border: 'var(--lav-200)',
                                 iconBg: 'var(--lav-100)', iconColor: 'var(--lav-500)'
                             })}
@@ -1579,32 +1339,24 @@ function renderTeacherHome() {
                     <div class="panel">
                         <div class="panel-header">
                             <h3 class="flex items-center gap-2" style="margin:0;">
-                                <i class="fas fa-key" style="color:var(--rose-400);"></i>
-                                Смена пароля
+                                <i class="fas fa-key" style="color:var(--rose-400);"></i> Смена пароля
                             </h3>
                         </div>
                         <div class="panel-body">
                             <form id="teacherPasswordForm" class="space-y-4">
-                                <div id="teacherPassError"
-                                     class="hidden p-3 rounded-xl text-sm"
-                                     style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                                </div>
-                                <div id="teacherPassSuccess"
-                                     class="hidden p-3 rounded-xl text-sm"
-                                     style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
-                                </div>
+                                <div id="teacherPassError" class="hidden p-3 rounded-xl text-sm"
+                                     style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);"></div>
+                                <div id="teacherPassSuccess" class="hidden p-3 rounded-xl text-sm"
+                                     style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);"></div>
 
                                 <div class="form-group mb-0">
                                     <label class="form-label">Текущий пароль</label>
-                                    <input type="password" id="teacherCurrentPassword"
-                                           class="form-input"
+                                    <input type="password" id="teacherCurrentPassword" class="form-input"
                                            placeholder="Введите текущий пароль" required />
                                 </div>
-
                                 <div class="form-group mb-0">
                                     <label class="form-label">Новый пароль</label>
-                                    <input type="password" id="teacherNewPassword"
-                                           class="form-input"
+                                    <input type="password" id="teacherNewPassword" class="form-input"
                                            placeholder="Минимум 6 символов" required />
                                 </div>
 
@@ -1623,10 +1375,8 @@ function renderTeacherHome() {
 async function loadTeacherHomeStats() {
     const { ok, data } = await api('/api/teacher/stats');
     if (!ok) return;
-
     const c = document.getElementById('teacherHomeStats');
     if (!c) return;
-
     c.innerHTML = `
         <div class="stat-tile">
             <div class="stat-label">Всего студентов</div>
@@ -1635,60 +1385,42 @@ async function loadTeacherHomeStats() {
         <div class="stat-tile">
             <div class="stat-label">Групп</div>
             <div class="stat-value">${(data.groups || []).length}</div>
-        </div>
-    `;
+        </div>`;
 }
 
-// ============ ПРЕПОДАВАТЕЛЬ: СТУДЕНТЫ ============
+// ============ ЖУРНАЛ (преподаватель) ============
 function renderTeacherStudents() {
-    const groupBtn = (group, label) => `
-        <button onclick="filterStudents('${group}')"
-                class="tab-btn ${state.studentFilterGroup === group ? 'active' : ''}">
-            ${label}
+    const groups = ['3-1', '3-2', '4-1'];
+    const activeGroup = state.teacherGroupFilter || '3-1';
+
+    const tabsHtml = groups.map(g => `
+        <button onclick="setJournalGroup('${g}')"
+                data-group="${g}"
+                class="tab-btn journal-group-tab ${activeGroup === g ? 'active' : ''}">
+            <i class="fas fa-users"></i> Группа ${g.replace('-', '.')}
         </button>
-    `;
+    `).join('');
 
     return `
         <div class="page-wrap fade-in">
             <div class="page-header">
                 <div class="page-header-icon">
-                    <i class="fas fa-users"></i>
+                    <i class="fas fa-clipboard-list"></i>
                 </div>
                 <div class="page-header-text grow">
-                    <h1>Студенты</h1>
-                    <p>Управление группами и успеваемостью</p>
+                    <h1>Журнал</h1>
+                    <p>Посещения, баллы и оценка по группам</p>
                 </div>
                 <button onclick="navigate('teacher-materials')" class="btn btn-secondary btn-sm">
                     <i class="fas fa-book"></i> К материалам
                 </button>
             </div>
 
-            <div id="teacherStats" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                <div class="stat-tile"><div class="stat-label">Загрузка…</div></div>
-                <div class="stat-tile"><div class="stat-label">Загрузка…</div></div>
-            </div>
+            <div class="flex gap-2 mb-6 flex-wrap">${tabsHtml}</div>
 
-            <div class="flex gap-2 mb-6 flex-wrap">
-                ${groupBtn('all', 'Все')}
-                ${groupBtn('3-1', 'Группа 3.1')}
-                ${groupBtn('3-2', 'Группа 3.2')}
-                ${groupBtn('4-1', 'Группа 4.1')}
-            </div>
-
-            <div class="panel">
-                <div class="panel-header flex-wrap">
-                    <h2 style="margin:0; font-size: 1.25rem;">Список студентов</h2>
-                    <div class="flex gap-2">
-                        <button onclick="loadStudents()" class="btn btn-secondary btn-sm">
-                            <i class="fas fa-sync-alt"></i> Обновить
-                        </button>
-                        <button onclick="cleanupAll()" class="btn btn-danger btn-sm">
-                            <i class="fas fa-trash"></i> Удалить всех
-                        </button>
-                    </div>
-                </div>
-                <div class="panel-body">
-                    <div id="studentsList" class="space-y-4">
+            <div id="journalContent">
+                <div class="panel">
+                    <div class="panel-body">
                         <div class="skeleton skeleton-line" style="width:50%;"></div>
                     </div>
                 </div>
@@ -1697,121 +1429,441 @@ function renderTeacherStudents() {
     `;
 }
 
-function filterStudents(group) {
-    state.studentFilterGroup = group;
-    renderApp();
+function setJournalGroup(group) {
+    state.teacherGroupFilter = group;
+    document.querySelectorAll('.journal-group-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.group === group);
+    });
+    loadJournal(group);
 }
 
-async function loadStats() {
-    const { ok, data } = await api('/api/teacher/stats');
-    if (!ok) return;
+async function loadJournal(group) {
+    const c = document.getElementById('journalContent');
+    if (!c) return;
 
-    const container = document.getElementById('teacherStats');
-    if (!container) return;
-
-    container.innerHTML = [
-        `
-        <div class="stat-tile">
-            <div class="stat-label">Всего</div>
-            <div class="stat-value">${data.total || 0}</div>
-        </div>
-        `,
-        ...(data.groups || []).map(g => `
-        <div class="stat-tile">
-            <div class="stat-label">Группа ${escapeHtml(g.group_label).replace('-', '.')}</div>
-            <div class="stat-value">${g.count}</div>
-        </div>
-        `)
-    ].join('');
-}
-
-async function loadStudents() {
-    const { ok, data } = await api('/api/teacher/students');
-    if (!ok) return;
-
-    const container = document.getElementById('studentsList');
-    if (!container) return;
-
-    let students = data.students || [];
-
-    if (state.studentFilterGroup !== 'all') {
-        students = students.filter(s => s.group_label === state.studentFilterGroup);
-    }
-
-    if (!students.length) {
-        container.innerHTML = emptyState(
-            'fa-user-slash',
-            'Студентов нет',
-            'В этой группе пока никого нет'
-        );
+    const { ok, data } = await api(`/api/teacher/journal/${group}`);
+    if (!ok) {
+        c.innerHTML = `
+            <div class="panel p-8 text-center" style="color:var(--coral-500);">
+                <i class="fas fa-exclamation-triangle text-3xl mb-2"></i>
+                <div class="font-bold">Не удалось загрузить журнал</div>
+            </div>`;
         return;
     }
 
-    const groups = {};
-    for (const s of students) {
-        (groups[s.group_label] = groups[s.group_label] || []).push(s);
+    _journalStudents = data.students || [];
+    renderJournalTable(group);
+}
+
+function renderJournalTable(group) {
+    const c = document.getElementById('journalContent');
+    if (!c) return;
+
+    if (!_journalStudents.length) {
+        c.innerHTML = emptyState('fa-user-slash', 'Студентов нет', 'В этой группе пока никого нет');
+        return;
     }
 
-    // Сортировка по алфавиту (фамилия+имя) внутри каждой группы
-    for (const key of Object.keys(groups)) {
-        groups[key].sort((a, b) =>
-            String(a.username || '').localeCompare(
-                String(b.username || ''),
-                'ru',
-                { sensitivity: 'base' }
-            )
-        );
-    }
+    const sorted = [..._journalStudents].sort((a, b) =>
+        String(a.username || '').localeCompare(String(b.username || ''), 'ru', { sensitivity: 'base' })
+    );
 
-    container.innerHTML = Object.entries(groups).map(([group, list]) => `
-        <div class="rounded-2xl p-4"
-             style="border:1px solid var(--line); background:var(--cream-50);">
-            <div class="flex justify-between items-center mb-3 flex-wrap gap-2">
-                <h3 class="font-bold text-ink flex items-center gap-2">
-                    <span class="chip" style="background:var(--rose-100); color:var(--rose-600); border-color: var(--rose-200);">
-                        ${escapeHtml(group).replace('-', '.')}
-                    </span>
-                    <span class="badge badge-neutral">${list.length}</span>
-                </h3>
-                <button onclick="cleanupGroup('${group}')" class="btn btn-danger btn-sm">
-                    <i class="fas fa-trash"></i> Удалить группу
-                </button>
+    c.innerHTML = `
+        <div class="panel">
+            <div class="panel-header flex-wrap">
+                <h2 style="margin:0; font-size: 1.15rem;">
+                    <i class="fas fa-clipboard-list mr-2"></i>
+                    Группа ${group.replace('-', '.')}
+                </h2>
+                <div class="flex gap-2">
+                    <button onclick="loadJournal('${group}')" class="btn btn-secondary btn-sm">
+                        <i class="fas fa-sync-alt"></i> Обновить
+                    </button>
+                    <button onclick="cleanupGroup('${group}')" class="btn btn-danger btn-sm">
+                        <i class="fas fa-trash"></i> Удалить группу
+                    </button>
+                </div>
             </div>
+            <div class="panel-body">
+                <div class="overflow-x-auto">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th style="width:40px;">№</th>
+                                <th>Студент</th>
+                                <th style="width:120px;">Посещения</th>
+                                <th style="width:120px;">Активности</th>
+                                <th style="width:90px;">Итого</th>
+                                <th style="width:80px;">Оценка</th>
+                                <th style="width:140px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${sorted.map((s, i) => {
+                                const entries = s.entries || [];
+                                const visitsCount = entries.filter(e => e.type === 'visit').length;
+                                const activitiesPoints = entries
+                                    .filter(e => e.type === 'activity')
+                                    .reduce((sum, e) => sum + Number(e.points || 0), 0);
 
+                                return `
+                                    <tr>
+                                        <td class="text-mute text-xs">${i + 1}</td>
+                                        <td>
+                                            <button onclick="openStudentActivityModal(${s.id})"
+                                                    class="text-left font-semibold flex items-center gap-2"
+                                                    style="background:transparent; border:none; cursor:pointer; color:var(--ink); padding:0;">
+                                                ${escapeHtml(s.username)}
+                                                <i class="fas fa-external-link-alt" style="font-size:11px; color:var(--mute);"></i>
+                                            </button>
+                                        </td>
+                                        <td>
+                                            <span class="badge badge-mint">
+                                                <i class="fas fa-check"></i> ${visitsCount}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge badge-rose">
+                                                <i class="fas fa-star"></i> ${activitiesPoints}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="font-extrabold" style="color: var(--rose-600); font-size: 1.1rem;">
+                                                ${s.total_points}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge badge-lav" style="font-size: 13px; padding: 6px 12px;">
+                                                ${s.grade}
+                                            </span>
+                                        </td>
+                                        <td class="text-right">
+                                            <div class="flex gap-1 justify-end">
+                                                <button onclick="addVisit(${s.id})"
+                                                        class="btn btn-sm btn-secondary"
+                                                        title="+1 за посещение">
+                                                    <i class="fas fa-check"></i> +1
+                                                </button>
+                                                <button onclick="openAddPointsModal(${s.id})"
+                                                        class="btn btn-sm btn-primary"
+                                                        title="Добавить баллы">
+                                                    <i class="fas fa-plus"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="text-xs text-mute mt-4">
+                    Итог = посещения + активности. Оценка = min(10, round(Итог / 10)).
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+async function addVisit(studentId) {
+    const res = await api('/api/teacher/journal', {
+        method: 'POST',
+        body: JSON.stringify({ studentId, points: 1, type: 'visit' })
+    });
+    if (!res.ok) {
+        alert(res.data?.message || 'Ошибка');
+        return;
+    }
+    await loadJournal(state.teacherGroupFilter);
+}
+
+function openAddPointsModal(studentId) {
+    document.getElementById('addPointsModal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'addPointsModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
+            <div class="modal" style="max-width: 440px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+                             style="background:var(--rose-100); color:var(--rose-500);">
+                            <i class="fas fa-plus"></i>
+                        </div>
+                        <h2 style="margin:0;">Добавить баллы</h2>
+                    </div>
+                    <button type="button" class="btn-icon"
+                            onclick="document.getElementById('addPointsModal').remove()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <form id="addPointsForm" class="flex flex-col overflow-hidden">
+                    <div class="modal-body space-y-4">
+                        <input type="hidden" id="addPointsStudentId" value="${studentId}" />
+
+                        <div class="form-group mb-0">
+                            <label class="form-label">Баллы</label>
+                            <input type="number" id="addPointsValue" class="form-input"
+                                   value="1" min="1" max="999" required />
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <label class="form-label">Комментарий (необязательно)</label>
+                            <input type="text" id="addPointsComment" class="form-input"
+                                   placeholder="Например: задача №5, тест, активность" />
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary"
+                                onclick="document.getElementById('addPointsModal').remove()">
+                            Отмена
+                        </button>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-plus"></i> Добавить
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+    setTimeout(() => document.getElementById('addPointsValue')?.focus(), 50);
+}
+
+async function submitAddPoints(e) {
+    e.preventDefault();
+
+    const studentId = Number(document.getElementById('addPointsStudentId').value);
+    const points = Number(document.getElementById('addPointsValue').value);
+    const comment = document.getElementById('addPointsComment').value.trim();
+
+    if (!points || points === 0) {
+        alert('Введите число баллов (не 0)');
+        return;
+    }
+
+    const res = await api('/api/teacher/journal', {
+        method: 'POST',
+        body: JSON.stringify({
+            studentId,
+            points,
+            comment: comment || null,
+            type: 'activity'
+        })
+    });
+
+    if (!res.ok) {
+        alert(res.data?.message || 'Ошибка');
+        return;
+    }
+
+    document.getElementById('addPointsModal').remove();
+    await loadJournal(state.teacherGroupFilter);
+
+    if (document.getElementById('studentActivityModal')) {
+        await loadStudentActivity(studentId);
+    }
+}
+
+async function openStudentActivityModal(studentId) {
+    document.getElementById('studentActivityModal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'studentActivityModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
+            <div class="modal" style="max-width: 920px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+                             style="background:var(--rose-100); color:var(--rose-500);">
+                            <i class="fas fa-user"></i>
+                        </div>
+                        <h2 style="margin:0;" id="studentActivityTitle">Активность студента</h2>
+                    </div>
+                    <button type="button" class="btn-icon"
+                            onclick="document.getElementById('studentActivityModal').remove()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div id="studentActivityContent">
+                        <div class="skeleton skeleton-line" style="width:60%;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    await loadStudentActivity(studentId);
+}
+
+async function loadStudentActivity(studentId) {
+    const c = document.getElementById('studentActivityContent');
+    if (!c) return;
+
+    const { ok, data } = await api(`/api/teacher/students/${studentId}/activity`);
+    if (!ok) {
+        c.innerHTML = '<div class="text-mute">Не удалось загрузить данные</div>';
+        return;
+    }
+
+    const { student, journal, completions } = data;
+
+    const titleEl = document.getElementById('studentActivityTitle');
+    if (titleEl) {
+        titleEl.textContent = `${student.username} · группа ${String(student.group_label || '').replace('-', '.')}`;
+    }
+
+    const journalEntriesHtml = journal.entries.length
+        ? journal.entries.map(e => `
+            <tr>
+                <td class="text-xs text-mute">${escapeHtml(formatDate(e.created_at))}</td>
+                <td>
+                    <span class="badge ${e.type === 'visit' ? 'badge-mint' : 'badge-rose'}">
+                        ${e.points > 0 ? '+' : ''}${e.points}
+                    </span>
+                </td>
+                <td class="text-xs text-mute">
+                    ${e.type === 'visit' ? 'Посещение' : 'Активность'}
+                </td>
+                <td>${escapeHtml(e.comment || '—')}</td>
+                <td class="text-right" style="width:40px;">
+                    <button onclick="deleteJournalEntry(${e.id}, ${studentId})"
+                            class="btn-icon" title="Удалить запись"
+                            style="color:var(--coral-500); width:28px; height:28px;">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </td>
+            </tr>
+        `).join('')
+        : '<tr><td colspan="5" class="text-mute text-center">Записей нет</td></tr>';
+
+    const completionsHtml = completions.length
+        ? completions.map(c2 => {
+            const statusBadge = Number(c2.checked) === 1
+                ? '<span class="badge badge-mint">Верно</span>'
+                : Number(c2.checked) === 2
+                ? '<span class="badge badge-coral">Неверно</span>'
+                : '<span class="badge badge-neutral">Не проверено</span>';
+
+            const photosHtml = c2.photos && c2.photos.length
+                ? `<div class="flex gap-2 flex-wrap">${c2.photos.map(p =>
+                    `<img src="data:image/jpeg;base64,${p.photo_data}"
+                          class="photo-thumb"
+                          style="width:60px; height:60px;"
+                          onclick="openPhotoModal(this.src)" />`).join('')}</div>`
+                : '<span class="text-xs text-mute">без фото</span>';
+
+            return `
+                <tr>
+                    <td class="text-xs text-mute">${escapeHtml(formatDate(c2.completed_at))}</td>
+                    <td class="font-semibold text-ink">${escapeHtml(c2.title)}</td>
+                    <td>
+                        <span class="badge badge-rose">
+                            <i class="fas fa-star"></i> ${c2.earned_xp}
+                        </span>
+                    </td>
+                    <td>${statusBadge}</td>
+                    <td>${photosHtml}</td>
+                </tr>`;
+        }).join('')
+        : '<tr><td colspan="5" class="text-mute text-center">Пока ничего не решено</td></tr>';
+
+    c.innerHTML = `
+        <div class="grid grid-cols-3 gap-4 mb-6">
+            <div class="stat-tile">
+                <div class="stat-label">Посещения</div>
+                <div class="stat-value">${journal.entries.filter(e => e.type === 'visit').length}</div>
+            </div>
+            <div class="stat-tile">
+                <div class="stat-label">Итого баллов</div>
+                <div class="stat-value">${journal.total_points}</div>
+            </div>
+            <div class="stat-tile">
+                <div class="stat-label">Оценка</div>
+                <div class="stat-value">${journal.grade}</div>
+            </div>
+        </div>
+
+        <div class="flex gap-2 mb-6 flex-wrap">
+            <button onclick="addVisitFromModal(${studentId})" class="btn btn-secondary btn-sm">
+                <i class="fas fa-check"></i> +1 Посещение
+            </button>
+            <button onclick="openAddPointsModal(${studentId})" class="btn btn-primary btn-sm">
+                <i class="fas fa-plus"></i> Добавить баллы
+            </button>
+        </div>
+
+        <div class="mb-6">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3"
+                style="display:flex; align-items:center; gap:6px;">
+                <i class="fas fa-clipboard-list"></i> Журнал баллов
+            </h3>
             <div class="overflow-x-auto">
                 <table class="data-table">
-                    <tbody>
-                        ${list.map((s, i) => `
-                            <tr>
-                                <td class="text-mute text-xs" style="width:50px;">${i + 1}</td>
-                                <td class="font-semibold text-ink">${escapeHtml(s.username)}</td>
-                                <td class="text-mute text-xs">
-                                    ${escapeHtml(formatDate(s.registration_date))}
-                                </td>
-                                <td>
-                                    <span class="badge badge-rose">
-                                        <i class="fas fa-star"></i> ${s.experience || 0} XP
-                                    </span>
-                                </td>
-                                <td class="text-right" style="width:60px;">
-                                    <button onclick="deleteStudent(${s.id})" class="btn-icon" title="Удалить">
-                                        <i class="fas fa-times"></i>
-                                    </button>
-                                </td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
+                    <thead>
+                        <tr>
+                            <th>Дата</th>
+                            <th>Баллы</th>
+                            <th>Тип</th>
+                            <th>Комментарий</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>${journalEntriesHtml}</tbody>
                 </table>
             </div>
         </div>
-    `).join('');
+
+        <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3"
+                style="display:flex; align-items:center; gap:6px;">
+                <i class="fas fa-tasks"></i> Решённые активности в системе
+            </h3>
+            <div class="overflow-x-auto">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Дата</th>
+                            <th>Активность</th>
+                            <th>XP</th>
+                            <th>Статус</th>
+                            <th>Фото</th>
+                        </tr>
+                    </thead>
+                    <tbody>${completionsHtml}</tbody>
+                </table>
+            </div>
+        </div>
+    `;
 }
 
-async function deleteStudent(id) {
-    if (!confirm('Удалить студента?')) return;
-    await api(`/api/teacher/students/${id}`, { method: 'DELETE' });
-    loadStudents();
-    loadStats();
+async function addVisitFromModal(studentId) {
+    const res = await api('/api/teacher/journal', {
+        method: 'POST',
+        body: JSON.stringify({ studentId, points: 1, type: 'visit' })
+    });
+    if (!res.ok) {
+        alert(res.data?.message || 'Ошибка');
+        return;
+    }
+    await loadJournal(state.teacherGroupFilter);
+    await loadStudentActivity(studentId);
+}
+
+async function deleteJournalEntry(id, studentId) {
+    if (!confirm('Удалить эту запись?')) return;
+    await api(`/api/teacher/journal/${id}`, { method: 'DELETE' });
+    await loadJournal(state.teacherGroupFilter);
+    if (document.getElementById('studentActivityModal')) {
+        await loadStudentActivity(studentId);
+    }
 }
 
 async function cleanupGroup(group) {
@@ -1823,21 +1875,7 @@ async function cleanupGroup(group) {
         body: JSON.stringify({ group, confirm: 'DELETE' })
     });
 
-    loadStudents();
-    loadStats();
-}
-
-async function cleanupAll() {
-    if (!confirm('Удалить ВСЕХ студентов? Это действие НЕЛЬЗЯ отменить.')) return;
-    if (!confirm('ВЫ УВЕРЕНЫ? Все студенты, их опыт, фото и сессии будут удалены.')) return;
-
-    await api('/api/teacher/students/cleanup', {
-        method: 'POST',
-        body: JSON.stringify({ confirm: 'DELETE_ALL' })
-    });
-
-    loadStudents();
-    loadStats();
+    await loadJournal(group);
 }
 
 // ============ ПРЕПОДАВАТЕЛЬ: МАТЕРИАЛЫ ============
@@ -1849,17 +1887,14 @@ function renderTeacherMaterials() {
         <button onclick="setTeacherGroup('${g}')"
                 data-group="${g}"
                 class="tab-btn teacher-group-tab ${activeGroup === g ? 'active' : ''}">
-            <i class="fas fa-users"></i>
-            Группа ${g.replace('-', '.')}
+            <i class="fas fa-users"></i> Группа ${g.replace('-', '.')}
         </button>
     `).join('');
 
     return `
         <div class="page-wrap fade-in">
             <div class="page-header">
-                <div class="page-header-icon">
-                    <i class="fas fa-book"></i>
-                </div>
+                <div class="page-header-icon"><i class="fas fa-book"></i></div>
                 <div class="page-header-text grow">
                     <h1>Учебные материалы</h1>
                     <p>Лекции и активности по группам</p>
@@ -1874,9 +1909,7 @@ function renderTeacherMaterials() {
                 </div>
             </div>
 
-            <div class="flex gap-2 mb-6 flex-wrap">
-                ${tabsHtml}
-            </div>
+            <div class="flex gap-2 mb-6 flex-wrap">${tabsHtml}</div>
 
             <div id="teacherMaterialsContent" class="space-y-6">
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -1900,11 +1933,9 @@ function renderTeacherMaterials() {
 
 function setTeacherGroup(group) {
     state.teacherGroupFilter = group;
-
     document.querySelectorAll('.teacher-group-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.group === group);
     });
-
     renderTeacherMaterialsContent();
 }
 
@@ -1925,8 +1956,7 @@ function openAddLectureModal() {
                         </div>
                         <h2 style="margin:0;">Добавить лекцию</h2>
                     </div>
-                    <button type="button" class="btn-icon"
-                            onclick="closeAddLectureModal()">
+                    <button type="button" class="btn-icon" onclick="closeAddLectureModal()">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
@@ -2015,8 +2045,7 @@ function openAddActivityModal() {
                         </div>
                         <h2 style="margin:0;">Добавить активность</h2>
                     </div>
-                    <button type="button" class="btn-icon"
-                            onclick="closeAddActivityModal()">
+                    <button type="button" class="btn-icon" onclick="closeAddActivityModal()">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
@@ -2146,7 +2175,6 @@ function closeAddActivityModal() {
     _selectedFileType = null;
 }
 
-// ---- Событие смены типа в форме добавления ----
 function handleActTypeChange() {
     const type = document.getElementById('actType')?.value;
     const isQuiz = type === 'test' || type === 'quiz';
@@ -2170,24 +2198,14 @@ function handleActTypeChange() {
     const tlContainer = document.getElementById('quizTimeLimitContainer');
     const ansContainer = document.getElementById('customAnswerContainer');
 
-    if (qContainer) {
-        qContainer.classList.toggle('hidden', !isQuiz);
-    }
-    if (tlContainer) {
-        tlContainer.classList.toggle('hidden', type !== 'quiz');
-    }
-    if (ansContainer) {
-        ansContainer.classList.toggle('hidden', type !== 'custom');
-    }
+    if (qContainer) qContainer.classList.toggle('hidden', !isQuiz);
+    if (tlContainer) tlContainer.classList.toggle('hidden', type !== 'quiz');
+    if (ansContainer) ansContainer.classList.toggle('hidden', type !== 'custom');
 
-    document.querySelectorAll(
-        '#actQuestionsList input, #actQuestionsList textarea'
-    ).forEach(el => {
-        el.disabled = !isQuiz;
-    });
+    document.querySelectorAll('#actQuestionsList input, #actQuestionsList textarea')
+        .forEach(el => { el.disabled = !isQuiz; });
 }
 
-// ===== Конструктор вопросов =====
 function addActQuestion() {
     _tempQuestions.push({
         text: '',
@@ -2235,25 +2253,18 @@ function renderQuestionsList() {
         const typeSwitcher = `
             <div class="flex items-center gap-4 mb-3">
                 <label class="flex items-center gap-2 text-sm cursor-pointer">
-                    <input type="radio"
-                           name="qtype_${i}"
-                           value="choice"
-                           class="form-radio"
+                    <input type="radio" name="qtype_${i}" value="choice" class="form-radio"
                            ${!isText ? 'checked' : ''}
                            onchange="updateActQuestion(${i}, 'question_type', 'choice'); renderQuestionsList()" />
                     С вариантами
                 </label>
                 <label class="flex items-center gap-2 text-sm cursor-pointer">
-                    <input type="radio"
-                           name="qtype_${i}"
-                           value="text"
-                           class="form-radio"
+                    <input type="radio" name="qtype_${i}" value="text" class="form-radio"
                            ${isText ? 'checked' : ''}
                            onchange="updateActQuestion(${i}, 'question_type', 'text'); renderQuestionsList()" />
                     Открытый ответ
                 </label>
-            </div>
-        `;
+            </div>`;
 
         const body = isText
             ? `
@@ -2264,28 +2275,22 @@ function renderQuestionsList() {
                            oninput="updateActQuestion(${i}, 'correct_text', this.value)"
                            class="form-input"
                            placeholder="Например: 42" required />
-                </div>
-            `
+                </div>`
             : `
                 <div class="space-y-2">
                     ${[0, 1, 2].map(idx => `
                         <div class="flex items-center gap-2">
-                            <input type="radio"
-                                   name="correct_${i}"
-                                   value="${idx}"
-                                   class="form-radio"
+                            <input type="radio" name="correct_${i}" value="${idx}" class="form-radio"
                                    ${q.correct === idx ? 'checked' : ''}
                                    onchange="updateActQuestion(${i}, 'correct', ${idx})" />
                             <input type="text"
                                    value="${escapeHtml(q.options[idx] || '')}"
                                    oninput="updateActQuestion(${i}, 'opt${idx}', this.value)"
                                    class="form-input"
-                                   placeholder="Вариант ${idx + 1}"
-                                   required />
+                                   placeholder="Вариант ${idx + 1}" required />
                         </div>
                     `).join('')}
-                </div>
-            `;
+                </div>`;
 
         return `
             <div class="p-4 rounded-xl relative"
@@ -2319,8 +2324,7 @@ function updateTeacherSemesterOptions(prefix) {
     if (!sem) return;
 
     if (course === '3') {
-        sem.innerHTML =
-            '<option value="1">1 сем</option><option value="2">2 сем</option>';
+        sem.innerHTML = '<option value="1">1 сем</option><option value="2">2 сем</option>';
     } else if (course === '4') {
         sem.innerHTML = '<option value="1">1 сем</option>';
     } else {
@@ -2786,9 +2790,7 @@ function openEditActivityModal(id) {
                                    onchange="handleEditActFileSelect(this)" />
                             <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-1"></i>
                             <div class="text-xs text-mute" id="editActFileNameDisplay">
-                                ${act.file_name
-                                    ? 'Заменить файл с компьютера'
-                                    : 'Прикрепить файл'}
+                                ${act.file_name ? 'Заменить файл с компьютера' : 'Прикрепить файл'}
                             </div>
                         </div>
 
@@ -3055,24 +3057,15 @@ async function handleEditLecture(e, id) {
     const content = document.getElementById('editLecContent').value.trim();
     const fileName = document.getElementById('editLecFileName').value;
 
-    if (!title) {
-        alert('Введите название');
-        return;
-    }
-    if (!content && !fileName) {
-        alert('Добавьте текст или выберите PDF');
-        return;
-    }
+    if (!title) { alert('Введите название'); return; }
+    if (!content && !fileName) { alert('Добавьте текст или выберите PDF'); return; }
 
     const { ok, data } = await api(`/api/teacher/lectures/${id}`, {
         method: 'PUT',
         body: JSON.stringify({ course, semester, title, content, fileName })
     });
 
-    if (!ok) {
-        alert(data.message || 'Ошибка');
-        return;
-    }
+    if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     document.getElementById('editLectureModal').remove();
     loadTeacherMaterials();
@@ -3099,20 +3092,11 @@ async function handleEditActivity(e, id) {
             ? document.getElementById('editActCorrectAnswer').value.trim()
             : null;
 
-    if (!title) {
-        alert('Введите название');
-        return;
-    }
+    if (!title) { alert('Введите название'); return; }
 
     const body = {
-        course,
-        semester,
-        type,
-        title,
-        description,
-        xp,
-        time_limit,
-        correct_answer
+        course, semester, type, title, description, xp,
+        time_limit, correct_answer
     };
 
     if (serverFileName) {
@@ -3132,10 +3116,7 @@ async function handleEditActivity(e, id) {
         body: JSON.stringify(body)
     });
 
-    if (!ok) {
-        alert(data.message || 'Ошибка');
-        return;
-    }
+    if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     document.getElementById('editActivityModal').remove();
     _editActFileData = null;
@@ -3150,9 +3131,7 @@ function renderTeacherSubmissions() {
     return `
         <div class="page-wrap fade-in" style="max-width: 960px;">
             <div class="page-header">
-                <div class="page-header-icon">
-                    <i class="fas fa-camera"></i>
-                </div>
+                <div class="page-header-icon"><i class="fas fa-camera"></i></div>
                 <div class="page-header-text grow">
                     <h1>Проверка работ</h1>
                     <p>Фото решений задач от студентов</p>
@@ -3182,17 +3161,12 @@ async function loadTeacherSubmissions() {
             <div class="panel p-8 text-center" style="color:var(--coral-500);">
                 <i class="fas fa-exclamation-triangle text-3xl mb-2"></i>
                 <div class="font-bold">Не удалось загрузить работы</div>
-            </div>
-        `;
+            </div>`;
         return;
     }
 
     if (!data.submissions || !data.submissions.length) {
-        c.innerHTML = emptyState(
-            'fa-camera',
-            'Работ пока нет',
-            'Как только студенты сдадут задачи с фото, они появятся здесь'
-        );
+        c.innerHTML = emptyState('fa-camera', 'Работ пока нет', 'Как только студенты сдадут задачи с фото, они появятся здесь');
         return;
     }
 
@@ -3270,11 +3244,7 @@ async function handleLogin(e) {
 
     const { ok, data } = await api('/api/login', {
         method: 'POST',
-        body: JSON.stringify({
-            username,
-            password,
-            role: state.loginRole
-        })
+        body: JSON.stringify({ username, password, role: state.loginRole })
     });
 
     if (ok) {
@@ -3306,8 +3276,7 @@ function updateSemesterOptions() {
     if (!sem) return;
 
     if (course === '3') {
-        sem.innerHTML =
-            '<option value="1">1 семестр</option><option value="2">2 семестр</option>';
+        sem.innerHTML = '<option value="1">1 семестр</option><option value="2">2 семестр</option>';
     } else if (course === '4') {
         sem.innerHTML = '<option value="1">1 семестр</option>';
     } else {
@@ -3384,8 +3353,7 @@ async function handleChangePassword(e) {
 async function handleTeacherPasswordChange(e) {
     e.preventDefault();
 
-    const currentPassword =
-        document.getElementById('teacherCurrentPassword').value;
+    const currentPassword = document.getElementById('teacherCurrentPassword').value;
     const newPassword = document.getElementById('teacherNewPassword').value;
     const err = document.getElementById('teacherPassError');
     const succ = document.getElementById('teacherPassSuccess');
@@ -3411,53 +3379,31 @@ async function handleTeacherPasswordChange(e) {
 async function handleAddLecture(e) {
     e.preventDefault();
 
-    const groups = Array.from(
-        document.querySelectorAll('.lec-group-cb:checked')
-    ).map(cb => cb.value);
-
+    const groups = Array.from(document.querySelectorAll('.lec-group-cb:checked')).map(cb => cb.value);
     const title = document.getElementById('lecTitle').value.trim();
     const content = document.getElementById('lecContent').value.trim();
     const fileName = document.getElementById('lecFileName').value;
 
-    if (!groups.length) {
-        alert('Выберите хотя бы одну группу');
-        return;
-    }
-    if (!title) {
-        alert('Введите название');
-        return;
-    }
-    if (!content && !fileName) {
-        alert('Добавьте текст или выберите PDF');
-        return;
-    }
+    if (!groups.length) { alert('Выберите хотя бы одну группу'); return; }
+    if (!title) { alert('Введите название'); return; }
+    if (!content && !fileName) { alert('Добавьте текст или выберите PDF'); return; }
 
     const { ok, data } = await api('/api/teacher/lectures', {
         method: 'POST',
         body: JSON.stringify({ groups, title, content, fileName })
     });
 
-    if (!ok) {
-        alert(data.message || 'Ошибка');
-        return;
-    }
+    if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     closeAddLectureModal();
-
-    if (groups.length) {
-        state.teacherGroupFilter = groups[0];
-    }
-
+    if (groups.length) state.teacherGroupFilter = groups[0];
     renderApp();
 }
 
 async function handleAddActivity(e) {
     e.preventDefault();
 
-    const groups = Array.from(
-        document.querySelectorAll('.act-group-cb:checked')
-    ).map(cb => cb.value);
-
+    const groups = Array.from(document.querySelectorAll('.act-group-cb:checked')).map(cb => cb.value);
     const type = document.getElementById('actType').value;
     const title = document.getElementById('actTitle').value.trim();
     const description = document.getElementById('actDesc').value.trim();
@@ -3465,32 +3411,17 @@ async function handleAddActivity(e) {
     const serverFileName = document.getElementById('actServerFileName').value;
 
     const time_limit =
-        type === 'quiz'
-            ? Number(document.getElementById('actTimeLimit')?.value) || 300
-            : null;
+        type === 'quiz' ? Number(document.getElementById('actTimeLimit')?.value) || 300 : null;
 
     const correct_answer =
-        type === 'custom'
-            ? document.getElementById('actCorrectAnswer').value.trim()
-            : null;
+        type === 'custom' ? document.getElementById('actCorrectAnswer').value.trim() : null;
 
-    if (!groups.length) {
-        alert('Выберите хотя бы одну группу');
-        return;
-    }
-    if (!title) {
-        alert('Введите название');
-        return;
-    }
+    if (!groups.length) { alert('Выберите хотя бы одну группу'); return; }
+    if (!title) { alert('Введите название'); return; }
 
     const body = {
-        groups,
-        type,
-        title,
-        description,
-        xp,
-        time_limit,
-        correct_answer
+        groups, type, title, description, xp,
+        time_limit, correct_answer
     };
 
     if (serverFileName) {
@@ -3502,10 +3433,7 @@ async function handleAddActivity(e) {
     }
 
     if (type === 'test' || type === 'quiz') {
-        if (!_tempQuestions.length) {
-            alert('Добавьте хотя бы один вопрос');
-            return;
-        }
+        if (!_tempQuestions.length) { alert('Добавьте хотя бы один вопрос'); return; }
         body.questions = _tempQuestions;
     }
 
@@ -3514,17 +3442,10 @@ async function handleAddActivity(e) {
         body: JSON.stringify(body)
     });
 
-    if (!ok) {
-        alert(data.message || 'Ошибка');
-        return;
-    }
+    if (!ok) { alert(data.message || 'Ошибка'); return; }
 
     closeAddActivityModal();
-
-    if (groups.length) {
-        state.teacherGroupFilter = groups[0];
-    }
-
+    if (groups.length) state.teacherGroupFilter = groups[0];
     renderApp();
 }
 
@@ -3536,9 +3457,7 @@ function handleFileSelect(input) {
         _selectedFileData = null;
         _selectedFileName = null;
         _selectedFileType = null;
-        if (display) {
-            display.textContent = 'Нажмите, чтобы прикрепить файл с компьютера';
-        }
+        if (display) display.textContent = 'Нажмите, чтобы прикрепить файл с компьютера';
         return;
     }
 
@@ -3591,6 +3510,7 @@ function logout() {
 
     _allActivities = [];
     _allLectures = [];
+    _journalStudents = [];
     _selectedFileData = null;
     _selectedFileName = null;
     _selectedFileType = null;
@@ -3623,12 +3543,7 @@ function navigate(page, opts = {}) {
 
         if (
             state.role === 'teacher' &&
-            ![
-                'teacher',
-                'teacher-students',
-                'teacher-materials',
-                'teacher-submissions'
-            ].includes(page)
+            !['teacher', 'teacher-students', 'teacher-materials', 'teacher-submissions'].includes(page)
         ) {
             page = 'teacher-materials';
         }
@@ -3700,8 +3615,7 @@ function renderApp() {
     }
 
     if (state.currentPage === 'teacher-students' && state.isAuthenticated) {
-        loadStats();
-        loadStudents();
+        loadJournal(state.teacherGroupFilter || '3-1');
     }
 
     if (state.currentPage === 'teacher-materials' && state.isAuthenticated) {
@@ -3723,6 +3637,10 @@ function renderApp() {
     if (state.currentPage === 'leaderboard') {
         loadLeaderboard();
     }
+
+    if (state.currentPage === 'profile') {
+        loadStudentJournal();
+    }
 }
 
 // ============ ГЛОБАЛЬНОЕ ДЕЛЕГИРОВАНИЕ SUBMIT ============
@@ -3737,7 +3655,8 @@ document.addEventListener('submit', (e) => {
         changePasswordForm: handleChangePassword,
         teacherPasswordForm: handleTeacherPasswordChange,
         addLectureForm: handleAddLecture,
-        addActivityForm: handleAddActivity
+        addActivityForm: handleAddActivity,
+        addPointsForm: submitAddPoints
     };
 
     const handler = map[form.id];
@@ -3809,6 +3728,8 @@ document.addEventListener('keydown', e => {
         document.getElementById('editLectureModal')?.remove();
         document.getElementById('editActivityModal')?.remove();
         document.getElementById('photoModal')?.remove();
+        document.getElementById('studentActivityModal')?.remove();
+        document.getElementById('addPointsModal')?.remove();
     }
 });
 
