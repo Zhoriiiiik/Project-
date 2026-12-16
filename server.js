@@ -866,8 +866,6 @@ app.get(
         }
 
         // 🔧 FIX: и студент, и преподаватель не видят "мягко удалённых"
-        // (после перехода на реальное удаление это просто страховка
-        //  от записей, помеченных ранее)
         if (req.userRole === 'student') {
             conditions.push('a.is_visible = 1', 'a.is_deleted = 0');
         } else if (req.userRole === 'teacher') {
@@ -1599,23 +1597,33 @@ app.get('/api/teacher/submissions', requireTeacher, async (req, res) => {
     res.json({ submissions: result });
 });
 
+// 🔧 FIX: поддержка вердикта (1 — верно, 2 — неверно, 0 — сброс)
 app.patch(
     '/api/teacher/completions/check',
     requireTeacher,
     async (req, res) => {
-        const { studentId, activityId } = req.body || {};
+        const { studentId, activityId, verdict } = req.body || {};
 
         if (!studentId || !activityId) {
             return res.status(400).json({ message: 'Неверные данные' });
         }
 
+        let value = 1;
+        if (verdict !== undefined) {
+            const v = Number(verdict);
+            if (![0, 1, 2].includes(v)) {
+                return res.status(400).json({ message: 'Неверный вердикт' });
+            }
+            value = v;
+        }
+
         await db.execute({
             sql: `
                 UPDATE completions
-                SET checked = 1
+                SET checked = ?
                 WHERE student_id = ? AND activity_id = ?
             `,
-            args: [Number(studentId), Number(activityId)]
+            args: [value, Number(studentId), Number(activityId)]
         });
 
         res.json({ message: 'OK' });

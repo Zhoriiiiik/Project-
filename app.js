@@ -8,6 +8,7 @@ if (window.pdfjsLib) {
 let state = {
     currentPage: 'login',
     studentFilterGroup: 'all',
+    teacherGroupFilter: '3-1',
     loginRole: 'student',
     isAuthenticated: false,
     role: null,
@@ -309,10 +310,10 @@ function renderLoginPage() {
                         </div>
 
                         <div class="form-group mb-0">
-                            <label class="form-label">Имя пользователя</label>
+                            <label class="form-label">Логин (Фамилия и имя)</label>
                             <input type="text" id="loginUsername"
                                    class="form-input"
-                                   placeholder="username"
+                                   placeholder="Иванов Иван"
                                    autocomplete="username" required />
                         </div>
 
@@ -359,13 +360,25 @@ function renderRegisterPage() {
              ">
             <div class="relative w-full max-w-md z-10 fade-in">
                 <div class="panel p-8">
-                    <div class="text-center mb-8">
+                    <div class="text-center mb-6">
                         <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl mb-4 mx-auto"
                              style="background: linear-gradient(135deg, var(--lav-400), var(--lav-600)); box-shadow: 0 12px 28px -8px rgba(168,85,247,.5);">
                             <i class="fas fa-user-plus text-white text-2xl"></i>
                         </div>
                         <h1 style="margin-bottom: 4px;">Регистрация</h1>
                         <p class="text-mute text-sm">Создайте аккаунт студента</p>
+                    </div>
+
+                    <div class="p-4 rounded-xl text-sm mb-6"
+                         style="background: var(--rose-50); border: 1px solid var(--rose-200); color: var(--rose-700);">
+                        <div class="font-bold flex items-center gap-2 mb-1">
+                            <i class="fas fa-triangle-exclamation"></i>
+                            Важно запомнить
+                        </div>
+                        <div style="font-weight: 500; font-size: 13px; line-height: 1.5;">
+                            Логин и пароль восстановить <b>невозможно</b> —
+                            <b>запишите или сохраните</b> их в надёжном месте.
+                        </div>
                     </div>
 
                     <form id="registerForm" class="space-y-4">
@@ -375,11 +388,14 @@ function renderRegisterPage() {
                         </div>
 
                         <div class="form-group mb-0">
-                            <label class="form-label">Имя пользователя</label>
+                            <label class="form-label">Фамилия и имя (это будет ваш логин)</label>
                             <input type="text" id="registerUsername"
                                    class="form-input"
-                                   placeholder="username"
+                                   placeholder="Иванов Иван"
                                    autocomplete="username" required />
+                            <div class="text-xs text-mute mt-1">
+                                Сначала фамилия, затем имя. По этой записи вас будет видно в списке группы.
+                            </div>
                         </div>
 
                         <div class="grid grid-cols-2 gap-3">
@@ -1736,6 +1752,17 @@ async function loadStudents() {
         (groups[s.group_label] = groups[s.group_label] || []).push(s);
     }
 
+    // Сортировка по алфавиту (фамилия+имя) внутри каждой группы
+    for (const key of Object.keys(groups)) {
+        groups[key].sort((a, b) =>
+            String(a.username || '').localeCompare(
+                String(b.username || ''),
+                'ru',
+                { sensitivity: 'base' }
+            )
+        );
+    }
+
     container.innerHTML = Object.entries(groups).map(([group, list]) => `
         <div class="rounded-2xl p-4"
              style="border:1px solid var(--line); background:var(--cream-50);">
@@ -1754,9 +1781,9 @@ async function loadStudents() {
             <div class="overflow-x-auto">
                 <table class="data-table">
                     <tbody>
-                        ${list.map(s => `
+                        ${list.map((s, i) => `
                             <tr>
-                                <td class="text-mute text-xs" style="width:50px;">#${s.id}</td>
+                                <td class="text-mute text-xs" style="width:50px;">${i + 1}</td>
                                 <td class="font-semibold text-ink">${escapeHtml(s.username)}</td>
                                 <td class="text-mute text-xs">
                                     ${escapeHtml(formatDate(s.registration_date))}
@@ -1815,6 +1842,18 @@ async function cleanupAll() {
 
 // ============ ПРЕПОДАВАТЕЛЬ: МАТЕРИАЛЫ ============
 function renderTeacherMaterials() {
+    const groups = ['3-1', '3-2', '4-1'];
+    const activeGroup = state.teacherGroupFilter || '3-1';
+
+    const tabsHtml = groups.map(g => `
+        <button onclick="setTeacherGroup('${g}')"
+                data-group="${g}"
+                class="tab-btn teacher-group-tab ${activeGroup === g ? 'active' : ''}">
+            <i class="fas fa-users"></i>
+            Группа ${g.replace('-', '.')}
+        </button>
+    `).join('');
+
     return `
         <div class="page-wrap fade-in">
             <div class="page-header">
@@ -1835,18 +1874,38 @@ function renderTeacherMaterials() {
                 </div>
             </div>
 
-            <div id="teacherMaterialsContent"
-                 class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-6 items-start">
-                <div class="panel" style="grid-column: 1 / -1;">
-                    <div class="panel-body">
-                        <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
-                        <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
-                        <div class="skeleton skeleton-line" style="width:60%;"></div>
+            <div class="flex gap-2 mb-6 flex-wrap">
+                ${tabsHtml}
+            </div>
+
+            <div id="teacherMaterialsContent" class="space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                    <div class="panel">
+                        <div class="panel-body">
+                            <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
+                            <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
+                        </div>
+                    </div>
+                    <div class="panel">
+                        <div class="panel-body">
+                            <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
+                            <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
     `;
+}
+
+function setTeacherGroup(group) {
+    state.teacherGroupFilter = group;
+
+    document.querySelectorAll('.teacher-group-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.group === group);
+    });
+
+    renderTeacherMaterialsContent();
 }
 
 // ---- Модалка «Добавить лекцию» ----
@@ -2278,7 +2337,6 @@ async function loadTeacherMaterials() {
 
         if (lecRes.ok) _allLectures = lecRes.data;
         if (actRes.ok) {
-            // Не показываем мягко удалённые активности
             _allActivities = actRes.data.filter(a => Number(a.is_deleted) !== 1);
         }
 
@@ -2312,88 +2370,68 @@ function renderTeacherMaterialsContent() {
     const c = document.getElementById('teacherMaterialsContent');
     if (!c) return;
 
-    const groups = ['3-1', '3-2', '4-1'];
+    const group = state.teacherGroupFilter || '3-1';
+    const [course, semester] = group.split('-').map(Number);
 
-    const groupsHtml = groups.map(group => {
-        const [course, semester] = group.split('-').map(Number);
+    const lecs = _allLectures.filter(
+        l => Number(l.course) === course && Number(l.semester) === semester
+    );
 
-        const lecs = _allLectures.filter(
-            l => Number(l.course) === course && Number(l.semester) === semester
-        );
+    const acts = _allActivities.filter(
+        a => Number(a.course) === course &&
+             Number(a.semester) === semester &&
+             Number(a.is_deleted) !== 1
+    );
 
-        const acts = _allActivities.filter(
-            a => Number(a.course) === course &&
-                 Number(a.semester) === semester &&
-                 Number(a.is_deleted) !== 1
-        );
+    const lecsHtml = lecs.length
+        ? lecs.map(l => renderTeacherLectureItem(l)).join('')
+        : '<p class="text-sm text-mute" style="margin:0;">В этой группе пока нет лекций</p>';
 
-        if (!lecs.length && !acts.length) return '';
+    const actsHtml = acts.length
+        ? acts.map(a => renderTeacherActivityItem(a)).join('')
+        : '<p class="text-sm text-mute" style="margin:0;">В этой группе пока нет активностей</p>';
 
-        return `
+    c.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <div class="panel">
+                <div class="panel-header">
+                    <h2 class="flex items-center gap-3" style="margin:0; font-size: 1.15rem;">
+                        <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                             style="background:var(--lav-100); color:var(--lav-500);">
+                            <i class="fas fa-book"></i>
+                        </div>
+                        Лекции
+                    </h2>
+                    <span class="chip">
+                        <i class="fas fa-book" style="color: var(--lav-500);"></i>
+                        ${lecs.length}
+                    </span>
+                </div>
+                <div class="panel-body">
+                    <div class="space-y-2">${lecsHtml}</div>
+                </div>
+            </div>
+
             <div class="panel">
                 <div class="panel-header">
                     <h2 class="flex items-center gap-3" style="margin:0; font-size: 1.15rem;">
                         <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
                              style="background:var(--rose-100); color:var(--rose-500);">
-                            <i class="fas fa-users text-sm"></i>
+                            <i class="fas fa-tasks"></i>
                         </div>
-                        Группа ${group.replace('-', '.')}
+                        Активности
                     </h2>
-                    <div class="flex gap-2 flex-wrap">
-                        <span class="chip">
-                            <i class="fas fa-book" style="color: var(--lav-500);"></i>
-                            ${lecs.length} лекц.
-                        </span>
-                        <span class="chip">
-                            <i class="fas fa-tasks" style="color: var(--rose-500);"></i>
-                            ${acts.length} активн.
-                        </span>
-                    </div>
+                    <span class="chip">
+                        <i class="fas fa-tasks" style="color: var(--rose-500);"></i>
+                        ${acts.length}
+                    </span>
                 </div>
-                <div class="panel-body space-y-6">
-                    <div>
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3 flex items-center gap-2">
-                            <i class="fas fa-book"></i> Лекции
-                        </h3>
-                        <div class="space-y-2">
-                            ${lecs.length
-                                ? lecs.map(l => renderTeacherLectureItem(l)).join('')
-                                : '<p class="text-sm text-mute" style="margin:0;">Нет лекций</p>'}
-                        </div>
-                    </div>
-
-                    <div>
-                        <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3 flex items-center gap-2">
-                            <i class="fas fa-tasks"></i> Активности
-                        </h3>
-                        <div class="space-y-2">
-                            ${acts.length
-                                ? acts.map(a => renderTeacherActivityItem(a)).join('')
-                                : '<p class="text-sm text-mute" style="margin:0;">Нет активностей</p>'}
-                        </div>
-                    </div>
+                <div class="panel-body">
+                    <div class="space-y-2">${actsHtml}</div>
                 </div>
             </div>
-        `;
-    }).filter(Boolean).join('');
-
-    const emptyCta = `
-        <div class="flex gap-2 justify-center flex-wrap">
-            <button onclick="openAddLectureModal()" class="btn btn-secondary">
-                <i class="fas fa-book"></i> Добавить лекцию
-            </button>
-            <button onclick="openAddActivityModal()" class="btn btn-primary">
-                <i class="fas fa-plus"></i> Добавить активность
-            </button>
         </div>
     `;
-
-    c.innerHTML = groupsHtml || emptyState(
-        'fa-folder-open',
-        'Материалов пока нет',
-        'Создайте первую лекцию или активность — материалы появятся здесь',
-        emptyCta
-    );
 }
 
 function renderTeacherLectureItem(l) {
@@ -2520,7 +2558,6 @@ async function deleteLecture(id) {
 async function deleteActivity(id) {
     if (!confirm('Удалить активность навсегда? Студенты её больше не увидят, опыт сохранится.')) return;
 
-    // Оптимистично убираем из списка
     _allActivities = _allActivities.filter(a => Number(a.id) !== Number(id));
     renderTeacherMaterialsContent();
 
@@ -3159,49 +3196,66 @@ async function loadTeacherSubmissions() {
         return;
     }
 
-    c.innerHTML = data.submissions.map(s => `
-        <div class="panel p-5">
-            <div class="flex justify-between items-start flex-wrap gap-3 mb-4">
-                <div>
-                    <div class="font-bold text-ink text-lg flex items-center gap-2 flex-wrap">
-                        ${escapeHtml(s.username)}
-                        ${s.checked
-                            ? '<span class="badge badge-mint"><i class="fas fa-check"></i> Проверено</span>'
-                            : '<span class="badge badge-rose">Ожидает проверки</span>'}
+    c.innerHTML = data.submissions.map(s => {
+        const checkedVal = Number(s.checked) || 0;
+
+        const statusBadge =
+            checkedVal === 1
+                ? '<span class="badge badge-mint"><i class="fas fa-check"></i> Верное решение</span>'
+                : checkedVal === 2
+                ? '<span class="badge badge-coral"><i class="fas fa-times"></i> Неверное решение</span>'
+                : '<span class="badge badge-rose">Ожидает проверки</span>';
+
+        return `
+            <div class="panel p-5">
+                <div class="flex justify-between items-start flex-wrap gap-3 mb-4">
+                    <div>
+                        <div class="font-bold text-ink text-lg flex items-center gap-2 flex-wrap">
+                            ${escapeHtml(s.username)}
+                            ${statusBadge}
+                        </div>
+                        <div class="text-sm text-mute mt-1">
+                            ${escapeHtml(s.title)} · группа ${s.course}.${s.semester}
+                        </div>
+                        <div class="text-xs text-mute mt-1">
+                            Сдано: ${escapeHtml(formatDate(s.completed_at))}
+                        </div>
                     </div>
-                    <div class="text-sm text-mute mt-1">
-                        ${escapeHtml(s.title)} · группа ${s.course}.${s.semester}
-                    </div>
-                    <div class="text-xs text-mute mt-1">
-                        Сдано: ${escapeHtml(formatDate(s.completed_at))}
+
+                    <div class="flex gap-2">
+                        <button onclick="checkSubmission(${s.student_id}, ${s.activity_id}, 1)"
+                                class="btn btn-sm ${checkedVal === 1 ? 'btn-primary' : 'btn-secondary'}">
+                            <i class="fas fa-check"></i> Верно
+                        </button>
+                        <button onclick="checkSubmission(${s.student_id}, ${s.activity_id}, 2)"
+                                class="btn btn-sm ${checkedVal === 2 ? 'btn-danger' : 'btn-secondary'}">
+                            <i class="fas fa-times"></i> Неверно
+                        </button>
                     </div>
                 </div>
 
-                ${!s.checked ? `
-                <button onclick="checkSubmission(${s.student_id}, ${s.activity_id})"
-                        class="btn btn-primary btn-sm">
-                    <i class="fas fa-check"></i> Отметить проверенным
-                </button>` : ''}
+                ${s.photos && s.photos.length
+                    ? `
+                    <div class="flex flex-wrap gap-3">
+                        ${s.photos.map(p => `
+                            <img src="data:image/jpeg;base64,${p.photo_data}"
+                                 class="photo-thumb"
+                                 onclick="openPhotoModal(this.src)" />
+                        `).join('')}
+                    </div>`
+                    : '<div class="text-sm text-mute"><i class="fas fa-info-circle mr-1"></i>Фото не прикреплены</div>'}
             </div>
-
-            ${s.photos && s.photos.length
-                ? `
-                <div class="flex flex-wrap gap-3">
-                    ${s.photos.map(p => `
-                        <img src="data:image/jpeg;base64,${p.photo_data}"
-                             class="photo-thumb"
-                             onclick="openPhotoModal(this.src)" />
-                    `).join('')}
-                </div>`
-                : '<div class="text-sm text-mute"><i class="fas fa-info-circle mr-1"></i>Фото не прикреплены</div>'}
-        </div>
-    `).join('');
+        `;
+    }).join('');
 }
 
-async function checkSubmission(studentId, activityId) {
+async function checkSubmission(studentId, activityId, verdict) {
+    const payload = { studentId, activityId };
+    if (verdict !== undefined) payload.verdict = verdict;
+
     const { ok } = await api('/api/teacher/completions/check', {
         method: 'PATCH',
-        body: JSON.stringify({ studentId, activityId })
+        body: JSON.stringify(payload)
     });
 
     if (ok) loadTeacherSubmissions();
@@ -3293,7 +3347,7 @@ async function handleRegister(e) {
     });
 
     if (ok) {
-        alert('Готово! Войдите.');
+        alert('Готово! Войдите.\n\nНе забудьте: логин и пароль восстановить невозможно — сохраните их.');
         navigate('login');
     } else {
         err.textContent = data.message || 'Ошибка';
@@ -3389,7 +3443,12 @@ async function handleAddLecture(e) {
     }
 
     closeAddLectureModal();
-    loadTeacherMaterials();
+
+    if (groups.length) {
+        state.teacherGroupFilter = groups[0];
+    }
+
+    renderApp();
 }
 
 async function handleAddActivity(e) {
@@ -3461,7 +3520,12 @@ async function handleAddActivity(e) {
     }
 
     closeAddActivityModal();
-    loadTeacherMaterials();
+
+    if (groups.length) {
+        state.teacherGroupFilter = groups[0];
+    }
+
+    renderApp();
 }
 
 function handleFileSelect(input) {
@@ -3513,6 +3577,7 @@ function logout() {
     state = {
         currentPage: 'login',
         studentFilterGroup: 'all',
+        teacherGroupFilter: '3-1',
         loginRole: 'student',
         isAuthenticated: false,
         role: null,
