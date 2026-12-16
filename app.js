@@ -146,7 +146,7 @@ const TYPE_CONFIG = {
     },
     test: {
         label: 'Тест',
-        icon: 'fa-check-square',
+        icon: 'fa-square-check',
         bg: 'bg-peach-100',
         border: 'border-peach-300',
         text: 'text-peach-700',
@@ -578,7 +578,7 @@ function renderMaterialsPage() {
                 </div>
 
                 <div id="lecturesList"
-                     class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+                     class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-3">
                     ${skeletonCards(6)}
                 </div>
             </section>
@@ -599,12 +599,12 @@ function renderMaterialsPage() {
                     ${filterBtn('custom', 'fa-pen-fancy', 'Задачи')}
                     ${isCipherAllowed ? filterBtn('cipher', 'fa-key', 'Шифры') : ''}
                     ${filterBtn('quiz', 'fa-question', 'Квизы')}
-                    ${filterBtn('test', 'fa-check-square', 'Тесты')}
+                    ${filterBtn('test', 'fa-square-check', 'Тесты')}
                     ${filterBtn('game', 'fa-dice', 'Своя игра')}
                 </div>
 
                 <div id="activitiesGrid"
-                     class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                     class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
                     ${skeletonCards(5)}
                 </div>
             </section>
@@ -1813,7 +1813,7 @@ async function cleanupAll() {
     loadStats();
 }
 
-// ============ ПРЕПОДАВАТЕЛЬ: МАТЕРИАЛЫ (главное изменение) ============
+// ============ ПРЕПОДАВАТЕЛЬ: МАТЕРИАЛЫ ============
 function renderTeacherMaterials() {
     return `
         <div class="page-wrap fade-in">
@@ -1835,8 +1835,9 @@ function renderTeacherMaterials() {
                 </div>
             </div>
 
-            <div id="teacherMaterialsContent" class="space-y-6">
-                <div class="panel">
+            <div id="teacherMaterialsContent"
+                 class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-6 items-start">
+                <div class="panel" style="grid-column: 1 / -1;">
                     <div class="panel-body">
                         <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
                         <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
@@ -2276,7 +2277,10 @@ async function loadTeacherMaterials() {
         ]);
 
         if (lecRes.ok) _allLectures = lecRes.data;
-        if (actRes.ok) _allActivities = actRes.data;
+        if (actRes.ok) {
+            // Не показываем мягко удалённые активности
+            _allActivities = actRes.data.filter(a => Number(a.is_deleted) !== 1);
+        }
 
         if (!lecRes.ok || !actRes.ok) {
             console.error('Не удалось загрузить материалы', {
@@ -2291,7 +2295,7 @@ async function loadTeacherMaterials() {
         const c = document.getElementById('teacherMaterialsContent');
         if (c) {
             c.innerHTML = `
-                <div class="panel p-8 text-center" style="color:var(--coral-500);">
+                <div class="panel p-8 text-center" style="color:var(--coral-500); grid-column: 1 / -1;">
                     <i class="fas fa-exclamation-triangle text-4xl mb-3"></i>
                     <div class="font-bold text-lg mb-2">Ошибка загрузки материалов</div>
                     <div class="text-sm text-mute mb-4">${escapeHtml(e.message || 'Неизвестная ошибка')}</div>
@@ -2318,7 +2322,9 @@ function renderTeacherMaterialsContent() {
         );
 
         const acts = _allActivities.filter(
-            a => Number(a.course) === course && Number(a.semester) === semester
+            a => Number(a.course) === course &&
+                 Number(a.semester) === semester &&
+                 Number(a.is_deleted) !== 1
         );
 
         if (!lecs.length && !acts.length) return '';
@@ -2435,11 +2441,10 @@ function renderTeacherLectureItem(l) {
 
 function renderTeacherActivityItem(a) {
     const isVisible = Number(a.is_visible) === 1;
-    const deleted = Number(a.is_deleted) === 1;
     const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
 
     return `
-        <div class="list-row" style="opacity:${(!isVisible || deleted) ? 0.65 : 1};">
+        <div class="list-row" style="opacity:${!isVisible ? 0.65 : 1};">
             <div class="icon-chip" style="background:var(--rose-50); color:var(--rose-500);">
                 <i class="fas ${cfg.icon}"></i>
             </div>
@@ -2455,8 +2460,7 @@ function renderTeacherActivityItem(a) {
                     <span class="badge badge-rose">
                         <i class="fas fa-star"></i> ${a.xp || 10} XP
                     </span>
-                    ${deleted ? '<span class="badge badge-coral">Удалено</span>' : ''}
-                    ${!isVisible && !deleted ? '<span class="badge badge-neutral">Скрыто</span>' : ''}
+                    ${!isVisible ? '<span class="badge badge-neutral">Скрыто</span>' : ''}
                 </div>
             </div>
 
@@ -2498,7 +2502,7 @@ async function toggleActivityVisibility(id, newVal) {
 }
 
 async function deleteLecture(id) {
-    if (!confirm('Удалить лекцию?')) return;
+    if (!confirm('Удалить лекцию навсегда?')) return;
 
     const res = await api(`/api/teacher/lectures/${id}`, { method: 'DELETE' });
 
@@ -2508,17 +2512,24 @@ async function deleteLecture(id) {
         return;
     }
 
+    _allLectures = _allLectures.filter(l => Number(l.id) !== Number(id));
+    renderTeacherMaterialsContent();
     loadTeacherMaterials();
 }
 
 async function deleteActivity(id) {
-    if (!confirm('Удалить активность? Студенты её больше не увидят. Опыт сохранится.')) return;
+    if (!confirm('Удалить активность навсегда? Студенты её больше не увидят, опыт сохранится.')) return;
+
+    // Оптимистично убираем из списка
+    _allActivities = _allActivities.filter(a => Number(a.id) !== Number(id));
+    renderTeacherMaterialsContent();
 
     const res = await api(`/api/teacher/activities/${id}`, { method: 'DELETE' });
 
     if (!res.ok) {
         console.error('deleteActivity failed:', res);
         alert(res.data?.message || 'Не удалось удалить активность');
+        loadTeacherMaterials();
         return;
     }
 

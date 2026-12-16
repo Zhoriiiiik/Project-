@@ -824,9 +824,15 @@ app.patch(
 );
 
 app.delete('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!id) {
+        return res.status(400).json({ message: 'Неверный ID' });
+    }
+
     await db.execute({
         sql: 'DELETE FROM lectures WHERE id = ?',
-        args: [req.params.id]
+        args: [id]
     });
 
     res.json({ message: 'OK' });
@@ -859,8 +865,13 @@ app.get(
             args.push(Number(course), Number(semester));
         }
 
+        // 🔧 FIX: и студент, и преподаватель не видят "мягко удалённых"
+        // (после перехода на реальное удаление это просто страховка
+        //  от записей, помеченных ранее)
         if (req.userRole === 'student') {
             conditions.push('a.is_visible = 1', 'a.is_deleted = 0');
+        } else if (req.userRole === 'teacher') {
+            conditions.push('a.is_deleted = 0');
         }
 
         if (conditions.length) {
@@ -1517,7 +1528,7 @@ app.patch(
     }
 );
 
-// Мягкое удаление активности (опыт сохраняется)
+// 🔧 FIX: реальное удаление активности (вместе с вопросами, фото и прогрессом)
 app.delete('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
 
@@ -1526,7 +1537,22 @@ app.delete('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     }
 
     await db.execute({
-        sql: 'UPDATE activities SET is_deleted = 1, is_visible = 0 WHERE id = ?',
+        sql: 'DELETE FROM activity_questions WHERE activity_id = ?',
+        args: [id]
+    });
+
+    await db.execute({
+        sql: 'DELETE FROM task_photos WHERE activity_id = ?',
+        args: [id]
+    });
+
+    await db.execute({
+        sql: 'DELETE FROM completions WHERE activity_id = ?',
+        args: [id]
+    });
+
+    await db.execute({
+        sql: 'DELETE FROM activities WHERE id = ?',
         args: [id]
     });
 

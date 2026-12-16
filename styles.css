@@ -5,14 +5,12 @@
 
 :root {
     /* ===== ПАСТЕЛЬНАЯ ПАЛИТРА ===== */
-    /* Фон / нейтрали */
     --cream-50:  #fdf9f6;
     --cream-100: #faf3ee;
     --cream-200: #f3e8e0;
     --cream-300: #e8d8cd;
     --cream-400: #d9c3b5;
 
-    /* Розовый — основной акцент */
     --rose-50:  #fdf2f8;
     --rose-100: #fce7f3;
     --rose-200: #fbcfe8;
@@ -22,7 +20,6 @@
     --rose-600: #db2777;
     --rose-700: #be185d;
 
-    /* Лаванда — второй акцент */
     --lav-50:  #faf5ff;
     --lav-100: #f3e8ff;
     --lav-200: #e9d5ff;
@@ -30,7 +27,6 @@
     --lav-400: #c084fc;
     --lav-500: #a855f7;
 
-    /* Мята — третий акцент */
     --mint-50:  #f0fdf4;
     --mint-100: #dcfce7;
     --mint-200: #bbf7d0;
@@ -38,7 +34,6 @@
     --mint-400: #4ade80;
     --mint-500: #22c55e;
 
-    /* Коралл — ошибки / удаление */
     --coral-50:  #fef2f2;
     --coral-100: #fee2e2;
     --coral-200: #fecaca;
@@ -46,7 +41,6 @@
     --coral-400: #f87171;
     --coral-500: #ef4444;
 
-    /* Текст и линии */
     --ink:         #2d2438;
     --ink-soft:    #4a4157;
     --mute:        #8b85a3;
@@ -55,12 +49,10 @@
     --line-strong: #d9cedc;
     --white:       #ffffff;
 
-    /* Поверхности */
     --surface-1:   #ffffff;
     --surface-2:   #fbf6f2;
     --surface-3:   #f7efe9;
 
-    /* Тени (с цветным подтоном) */
     --shadow-xs:    0 1px 2px rgba(45, 36, 56, 0.04);
     --shadow-sm:    0 2px 6px rgba(45, 36, 56, 0.05), 0 1px 2px rgba(45, 36, 56, 0.04);
     --shadow-md:    0 8px 24px -8px rgba(45, 36, 56, 0.14), 0 2px 6px rgba(45, 36, 56, 0.05);
@@ -68,7 +60,6 @@
     --shadow-rose:  0 8px 24px -6px rgba(236, 72, 153, 0.35);
     --shadow-focus: 0 0 0 3px rgba(249, 168, 212, 0.45);
 
-    /* Радиусы */
     --radius-xs: 6px;
     --radius-sm: 10px;
     --radius:    14px;
@@ -76,23 +67,41 @@
     --radius-xl: 24px;
     --radius-2xl: 28px;
 
-    /* Переходы */
     --ease: cubic-bezier(0.4, 0, 0.2, 1);
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-    /* Отступы сетки */
-    --gutter: 24px;
-    --maxw: 1240px;
+    --gutter: 32px;
+    --maxw: 1640px;
 }
 
 /* =========================================================
-   RESET / BASE
+   RESET / BASE  (🔧 FIX: не трогаем шрифт у ::before!)
    ========================================================= */
 *, *::before, *::after {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+}
+
+html, body, button, input, select, textarea {
     font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* 🔧 FIX: принудительно возвращаем FontAwesome правильный шрифт */
+i.fas, i.fa-solid {
+    font-family: "Font Awesome 6 Free" !important;
+    font-weight: 900;
+}
+i.far, i.fa-regular {
+    font-family: "Font Awesome 6 Free" !important;
+    font-weight: 400;
+}
+i.fab, i.fa-brands {
+    font-family: "Font Awesome 6 Brands" !important;
+    font-weight: 400;
+}
+i.fa {
+    font-family: "Font Awesome 6 Free" !important;
 }
 
 html { scroll-behavior: smooth; }
@@ -119,7 +128,6 @@ body {
 }
 
 img, svg { max-width: 100%; display: block; }
-
 button { font-family: inherit; }
 
 /* =========================================================
@@ -146,7 +154,6 @@ h3 {
     color: var(--ink);
 }
 p { line-height: 1.6; }
-
 small, .text-xs { font-size: 12px; }
 
 /* =========================================================
@@ -154,14 +161,14 @@ small, .text-xs { font-size: 12px; }
    ========================================================= */
 .page-wrap {
     max-width: var(--maxw);
+    width: 100%;
     margin: 0 auto;
-    padding: 40px var(--gutter);
+    padding: 36px var(--gutter);
 }
 
 .page-section { margin-bottom: 40px; }
 .page-section:last-child { margin-bottom: 0; }
 
-/* Flex/stack утилиты (пригодятся в app.js) */
 .hstack { display: flex; align-items: center; gap: 12px; }
 .vstack { display: flex; flex-direction: column; gap: 12px; }
 .hstack-sm { display: flex; align-items: center; gap: 8px; }
@@ -187,7 +194,6 @@ small, .text-xs { font-size: 12px; }
     box-shadow: var(--shadow-md);
 }
 
-/* Panel — карточка с более заметной иерархией */
 .panel {
     background: var(--surface-1);
     border: 1px solid var(--line);
@@ -225,7 +231,6 @@ small, .text-xs { font-size: 12px; }
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
-/* Мягкая подсветка для интерактивных карточек */
 .card.is-clickable { cursor: pointer; }
 .card.is-clickable:hover { transform: translateY(-2px); }
 
@@ -332,7 +337,6 @@ small, .text-xs { font-size: 12px; }
 .btn-lg { padding: 14px 26px; font-size: 15px; min-height: 48px; border-radius: var(--radius); }
 .btn-block { width: 100%; }
 
-/* Legacy alias */
 .neon-button {
     display: inline-flex;
     align-items: center;
@@ -423,7 +427,6 @@ small, .text-xs { font-size: 12px; }
     background-size: 18px;
 }
 
-/* Чекбоксы / радиокнопки */
 .form-checkbox,
 .form-radio {
     appearance: none;
@@ -564,7 +567,6 @@ small, .text-xs { font-size: 12px; }
     border-color: transparent;
 }
 
-/* Универсальный чип */
 .chip {
     display: inline-flex;
     align-items: center;
@@ -696,6 +698,7 @@ small, .text-xs { font-size: 12px; }
     background: linear-gradient(180deg, rgba(255,255,255,0.6), rgba(250,243,238,0.6));
     border: 1px dashed var(--line-strong);
     border-radius: var(--radius-lg);
+    grid-column: 1 / -1; /* 🔧 FIX: растягивается на всю сетку */
 }
 .empty-state-icon {
     width: 64px;
@@ -719,7 +722,7 @@ small, .text-xs { font-size: 12px; }
 .empty-state-text {
     font-size: 13px;
     color: var(--mute);
-    max-width: 340px;
+    max-width: 420px;
     line-height: 1.5;
 }
 
@@ -859,7 +862,6 @@ small, .text-xs { font-size: 12px; }
 }
 .data-table tr:last-child td { border-bottom: none; }
 
-/* Строка списка (для материалов) */
 .list-row {
     display: flex;
     align-items: center;
@@ -949,7 +951,6 @@ small, .text-xs { font-size: 12px; }
 .icon-btn:hover { background: var(--cream-100); color: var(--ink); }
 .icon-btn:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 
-/* Стеклянная поверхность (пригодится для топбара) */
 .glass {
     background: rgba(255, 255, 255, 0.72);
     backdrop-filter: saturate(180%) blur(16px);
