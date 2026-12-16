@@ -630,7 +630,7 @@ app.post(
 
         res.json({ message: 'OK' });
     }
-});
+);
 
 // ========== ЖУРНАЛ (посещения + баллы) ==========
 app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
