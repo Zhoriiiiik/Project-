@@ -15,6 +15,7 @@ let state = {
     currentUser: null,
     userId: null,
     userMeta: null,
+    baseExperience: 0,
     experience: 0,
     activityId: null,
     activityFilter: 'all',
@@ -25,6 +26,7 @@ let state = {
 let _allActivities = [];
 let _allLectures = [];
 let _journalStudents = [];
+let _submissions = [];
 
 let _tempQuestions = [];
 let _editTempQuestions = [];
@@ -40,6 +42,7 @@ let _editActFileType = null;
 let quizTimerInterval = null;
 let quizTimeLeft = 0;
 
+// Состояние календаря выбора дат занятий
 let _calViewYear = new Date().getFullYear();
 let _calViewMonth = new Date().getMonth();
 let _calSelectedDates = new Set();
@@ -87,6 +90,23 @@ function todayISO() {
     const d = new Date();
     const pad = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// Связь баллов и опыта: 1 балл журнала = 10 XP, 10 XP = 1 балл
+function calcLinkedXP(baseXP, journalPoints) {
+    return (Number(baseXP) || 0) + (Number(journalPoints) || 0) * 10;
+}
+
+function calcEffectivePoints(journalPoints, baseXP) {
+    return (Number(journalPoints) || 0) + Math.floor((Number(baseXP) || 0) / 10);
+}
+
+function calcGradeByPoints(points) {
+    const p = Number(points) || 0;
+    if (p >= 80) return 5;
+    if (p >= 60) return 4;
+    if (p >= 40) return 3;
+    return 2;
 }
 
 async function api(path, opts = {}) {
@@ -139,6 +159,175 @@ function emptyState(icon, title, text, ctaHtml = '') {
             ${ctaHtml ? `<div class="mt-4">${ctaHtml}</div>` : ''}
         </div>
     `;
+}
+
+// Инъекция стилей для таблицы журнала и карточек проверки работ
+function injectCustomStyles() {
+    if (document.getElementById('journalFixStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'journalFixStyles';
+    style.textContent = `
+        .journal-wrap {
+            overflow-x: auto;
+            width: 100%;
+            padding: 8px 0;
+        }
+        .journal-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+            background: #fff;
+        }
+        .journal-table th, .journal-table td {
+            border: 1px solid #e5e7eb;
+            padding: 8px 10px;
+            text-align: center;
+            vertical-align: middle;
+        }
+        .journal-head-top th {
+            background: #f9fafb;
+        }
+        .journal-month-th {
+            background: #fdf2f8 !important;
+            color: #1f2937 !important;
+            font-weight: 700 !important;
+            padding: 8px 6px !important;
+            border-color: #fbcfe8 !important;
+            white-space: nowrap;
+        }
+        .journal-date-th {
+            background: #fce7f3 !important;
+            color: #be185d !important;
+            font-weight: 600 !important;
+            min-width: 52px;
+            padding: 6px 4px !important;
+            border-color: #fbcfe8 !important;
+            white-space: nowrap;
+        }
+        .journal-del-date {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-left: 4px;
+            background: transparent;
+            border: none;
+            color: #e11d48;
+            font-weight: 800;
+            cursor: pointer;
+            padding: 0 2px;
+            font-size: 13px;
+            line-height: 1;
+            border-radius: 4px;
+        }
+        .journal-del-date:hover {
+            background: #ffe4e6;
+        }
+        .journal-col-num {
+            width: 40px;
+            font-weight: 700;
+            color: #6b7280;
+            background: #f9fafb;
+        }
+        .journal-col-name {
+            min-width: 190px;
+            text-align: left !important;
+            font-weight: 600;
+            padding-left: 12px !important;
+            background: #f9fafb;
+        }
+        .journal-student-btn {
+            background: transparent;
+            border: none;
+            color: #1f2937;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: left;
+            padding: 0;
+            text-decoration: underline dotted;
+        }
+        .journal-student-btn:hover {
+            color: #db2777;
+        }
+        .journal-cell {
+            cursor: pointer;
+            min-width: 52px;
+            height: 42px;
+            transition: background .15s;
+            background: #fff;
+        }
+        .journal-cell:hover {
+            background: #fdf2f8;
+        }
+        .journal-cell.has-mark {
+            background: #f0fdf4;
+        }
+        .journal-cell.absent {
+            background: #fef2f2;
+        }
+        .journal-mark {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            background: #d1fae5;
+            color: #065f46;
+            font-weight: 800;
+            font-size: 13px;
+            padding: 0 4px;
+        }
+        .journal-mark-absent {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            background: #fee2e2;
+            color: #b91c1c;
+            font-weight: 800;
+            font-size: 13px;
+        }
+        .journal-mark-empty {
+            color: #d1d5db;
+            font-weight: 700;
+        }
+        .submission-card {
+            background: #fff;
+            border-radius: 16px;
+            border: 1px solid var(--line, #e5e7eb);
+            overflow: hidden;
+            margin-bottom: 16px;
+            box-shadow: 0 2px 8px rgba(0,0,0,.03);
+        }
+        .submission-card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 14px 18px;
+            border-bottom: 1px solid var(--line, #e5e7eb);
+            flex-wrap: wrap;
+        }
+        .submission-card-body {
+            padding: 16px 18px;
+        }
+        .submission-photo {
+            width: 96px;
+            height: 96px;
+            object-fit: cover;
+            border-radius: 10px;
+            border: 1px solid #e5e7eb;
+            cursor: pointer;
+            transition: transform .15s;
+            background: #f9fafb;
+        }
+        .submission-photo:hover {
+            transform: scale(1.03);
+        }
+    `;
+    document.head.appendChild(style);
 }
 
 // ============ МОДАЛКА ПРОСМОТРА ФОТО ============
@@ -441,14 +630,14 @@ function renderProfilePage() {
                             <div class="p-5 rounded-2xl" style="background:var(--cream-50); border:1px solid var(--line);">
                                 <div class="flex items-center justify-between mb-3">
                                     <span class="text-xs uppercase tracking-wider font-bold" style="color: var(--mute);">Опыт</span>
-                                    <span class="font-extrabold" id="profileXpValue" style="font-size: 1.8rem; color: var(--rose-500); line-height: 1;">
+                                    <span class="font-extrabold" id="profileXPValue" style="font-size: 1.8rem; color: var(--rose-500); line-height: 1;">
                                         ${state.experience} <span style="font-size: .9rem;">XP</span>
                                     </span>
                                 </div>
                                 <div class="progress">
-                                    <div class="progress-bar" id="profileXpBar" style="width:${progress}%"></div>
+                                    <div class="progress-bar" id="profileXPBar" style="width:${progress}%"></div>
                                 </div>
-                                <div class="text-xs text-mute mt-2" id="profileXpText">
+                                <div class="text-xs text-mute mt-2" id="profileXPText">
                                     ${state.experience} / 500 XP до следующего уровня
                                 </div>
                             </div>
@@ -506,22 +695,29 @@ function renderProfilePage() {
     `;
 }
 
-// Загрузка профиля + журнала (обновляет XP в DOM)
-async function loadProfilePage() {
-    const profRes = await api('/api/profile');
-    if (profRes.ok) {
-        state.experience = Number(profRes.data.experience) || 0;
-        state.userMeta = {
-            course: profRes.data.course,
-            semester: profRes.data.semester,
-            group: profRes.data.group_label
-        };
-        const xpEl = document.getElementById('profileXpValue');
-        if (xpEl) xpEl.innerHTML = `${state.experience} <span style="font-size: .9rem;">XP</span>`;
-        const barEl = document.getElementById('profileXpBar');
-        if (barEl) barEl.style.width = Math.min(100, (state.experience / 500) * 100) + '%';
-        const txtEl = document.getElementById('profileXpText');
-        if (txtEl) txtEl.textContent = `${state.experience} / 500 XP до следующего уровня`;
+async function loadProfile() {
+    const { ok, data } = await api('/api/profile');
+    if (ok) {
+        if (data.username) state.currentUser = data.username;
+        if (data.experience !== undefined) {
+            state.baseExperience = Number(data.experience) || 0;
+            state.experience = state.baseExperience;
+        }
+        if (data.group || data.course || data.semester) {
+            state.userMeta = {
+                group: data.group || (state.userMeta && state.userMeta.group) || '3-1',
+                course: Number(data.course || (state.userMeta && state.userMeta.course) || 3),
+                semester: Number(data.semester || (state.userMeta && state.userMeta.semester) || 1)
+            };
+        }
+        const meta = state.userMeta || {};
+        const progress = Math.min(100, (state.experience / 500) * 100);
+        const xpValEl = document.getElementById('profileXPValue');
+        const xpBarEl = document.getElementById('profileXPBar');
+        const xpTextEl = document.getElementById('profileXPText');
+        if (xpValEl) xpValEl.innerHTML = `${state.experience} <span style="font-size: .9rem;">XP</span>`;
+        if (xpBarEl) xpBarEl.style.width = `${progress}%`;
+        if (xpTextEl) xpTextEl.textContent = `${state.experience} / 500 XP до следующего уровня`;
     }
     await loadStudentJournal();
 }
@@ -536,21 +732,39 @@ async function loadStudentJournal() {
         return;
     }
 
-    const { total_points, grade, entries, journal_total, activity_total } = data;
+    const { total_points, grade, entries } = data;
+    const journalPoints = Number(total_points) || 0;
+    const baseXP = Number(state.baseExperience) || 0;
+
+    // Связываем опыт, баллы и оценку
+    const linkedXP = calcLinkedXP(baseXP, journalPoints);
+    const effectivePoints = calcEffectivePoints(journalPoints, baseXP);
+    const effectiveGrade = Math.max(Number(grade) || 2, calcGradeByPoints(effectivePoints));
+
+    state.experience = linkedXP;
+    const progress = Math.min(100, (linkedXP / 500) * 100);
+
+    // Обновляем блок опыта в профиле
+    const xpValEl = document.getElementById('profileXPValue');
+    const xpBarEl = document.getElementById('profileXPBar');
+    const xpTextEl = document.getElementById('profileXPText');
+    if (xpValEl) xpValEl.innerHTML = `${linkedXP} <span style="font-size: .9rem;">XP</span>`;
+    if (xpBarEl) xpBarEl.style.width = `${progress}%`;
+    if (xpTextEl) xpTextEl.textContent = `${linkedXP} / 500 XP до следующего уровня (включая опыт за активности)`;
 
     c.innerHTML = `
         <div class="flex items-center gap-3 mb-4 flex-wrap">
             <span class="badge badge-rose" style="padding:8px 14px; font-size:14px;">
-                <i class="fas fa-star"></i> ${total_points} балл.
+                <i class="fas fa-star"></i> ${effectivePoints} балл.
             </span>
             <span class="badge badge-mint" style="padding:8px 14px; font-size:14px;">
-                <i class="fas fa-medal"></i> Оценка: ${grade}
+                <i class="fas fa-medal"></i> Оценка: ${effectiveGrade}
             </span>
-            <span class="badge badge-lav" style="padding:8px 14px; font-size:12px;">
-                Журнал: ${journal_total} · Активности: ${activity_total}
+            <span class="badge badge-lav" style="padding:8px 14px; font-size:14px;">
+                <i class="fas fa-bolt"></i> Опыт: ${linkedXP} XP
             </span>
         </div>
-        ${entries.length ? `
+        ${entries && entries.length ? `
             <div class="overflow-x-auto">
                 <table class="data-table">
                     <thead>
@@ -660,7 +874,8 @@ async function loadMaterials() {
     ]);
 
     if (profRes.ok) {
-        state.experience = Number(profRes.data.experience) || 0;
+        state.baseExperience = Number(profRes.data.experience) || 0;
+        state.experience = state.baseExperience;
     }
 
     const lecContainer = document.getElementById('lecturesList');
@@ -983,7 +1198,7 @@ async function loadActivity() {
                        Осталось: <span id="quizTimer">--:--</span>
                    </div>` : '';
 
-        const questionsHtml = data.questions.map((q, i) => {
+        const questionsHtml = (data.questions || []).map((q, i) => {
             const isText = (q.question_type || 'choice') === 'text';
             let body = '';
             if (isText) {
@@ -1104,7 +1319,7 @@ async function submitTestAnswers(auto = false) {
     const data = await api(`/api/activities/${state.activityId}`);
     if (!data.ok) return;
 
-    const answers = data.data.questions.map(q => {
+    const answers = (data.data.questions || []).map(q => {
         const isText = (q.question_type || 'choice') === 'text';
         if (isText) {
             const el = document.querySelector(`[name="q_${q.id}"]`);
@@ -1142,7 +1357,10 @@ async function submitTestAnswers(auto = false) {
                 </div>`;
         }
     } else {
-        if (res.data.xp) state.experience += Number(res.data.xp) || 0;
+        if (res.data.xp) {
+            state.baseExperience += Number(res.data.xp) || 0;
+            state.experience = state.baseExperience;
+        }
         if (actionDiv) {
             actionDiv.innerHTML = `
                 <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
@@ -1164,6 +1382,9 @@ async function submitCustomTask() {
     const answer = input ? input.value.trim() : '';
     if (!answer) { alert('Введите ответ'); return; }
 
+    const photoInput = document.getElementById('taskPhotoInput');
+    const hasPhotos = photoInput && photoInput.files && photoInput.files.length;
+
     const res = await api(`/api/activities/${state.activityId}/complete`, {
         method: 'POST',
         body: JSON.stringify({ answer })
@@ -1173,6 +1394,17 @@ async function submitCustomTask() {
     const actionDiv = document.getElementById('activityAction');
 
     if (!res.ok) {
+        if (hasPhotos) {
+            await uploadTaskPhotosFromInput(photoInput);
+            if (resultDiv) {
+                resultDiv.innerHTML = `
+                    <div class="p-4 rounded-xl text-center"
+                         style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
+                        <i class="fas fa-clock mr-1"></i> Фото отправлено на проверку преподавателю
+                    </div>`;
+            }
+            return;
+        }
         if (resultDiv) {
             resultDiv.innerHTML = `
                 <div class="p-4 rounded-xl text-center"
@@ -1183,10 +1415,10 @@ async function submitCustomTask() {
         return;
     }
 
-    const photoInput = document.getElementById('taskPhotoInput');
-    if (photoInput && photoInput.files.length) await uploadTaskPhotosFromInput(photoInput);
+    if (hasPhotos) await uploadTaskPhotosFromInput(photoInput);
 
-    state.experience += Number(res.data.xp) || 0;
+    state.baseExperience += Number(res.data.xp) || 0;
+    state.experience = state.baseExperience;
 
     if (actionDiv) {
         actionDiv.innerHTML = `
@@ -1237,7 +1469,8 @@ async function completeActivity() {
         }
         return;
     }
-    state.experience += Number(data.xp) || 0;
+    state.baseExperience += Number(data.xp) || 0;
+    state.experience = state.baseExperience;
     if (action) {
         action.innerHTML = `
             <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
@@ -1460,6 +1693,7 @@ async function loadTeacherHomeStats() {
 
 // ============ ЖУРНАЛ (преподаватель) ============
 function renderTeacherStudents() {
+    injectCustomStyles();
     const groups = ['3-1', '3-2', '4-1'];
     const activeGroup = state.teacherGroupFilter || '3-1';
 
@@ -1514,6 +1748,7 @@ function setJournalGroup(group) {
 }
 
 async function loadJournal(group) {
+    injectCustomStyles();
     const c = document.getElementById('journalContent');
     if (!c) return;
     state.journalGroup = group;
@@ -1534,6 +1769,7 @@ async function loadJournal(group) {
 }
 
 function renderJournalTable(group) {
+    injectCustomStyles();
     const c = document.getElementById('journalContent');
     if (!c) return;
 
@@ -1542,6 +1778,7 @@ function renderJournalTable(group) {
         String(a.username || '').localeCompare(String(b.username || ''), 'ru', { sensitivity: 'base' })
     );
 
+    // Группируем даты по месяцам
     const monthGroups = [];
     for (const dateStr of lessons) {
         const [y, m] = dateStr.split('-').map(Number);
@@ -1549,7 +1786,9 @@ function renderJournalTable(group) {
         let grp = monthGroups.find(g => g.key === key);
         if (!grp) {
             grp = {
-                key, year: y, month: m,
+                key,
+                year: y,
+                month: m,
                 title: `${MONTH_NAMES_RU[m - 1]} ${y}`,
                 dates: []
             };
@@ -1572,11 +1811,13 @@ function renderJournalTable(group) {
             const day = d.slice(8, 10);
             return `
                 <th class="journal-date-th" title="${formatLessonDate(d)}">
-                    <span>${day}</span>
-                    <button type="button"
-                            class="journal-del-date"
-                            onclick="deleteLessonDate('${group}', '${d}')"
-                            title="Удалить колонку ${formatLessonDate(d)}">×</button>
+                    <div style="display:flex; align-items:center; justify-content:center; gap:2px;">
+                        <span>${day}</span>
+                        <button type="button"
+                                class="journal-del-date"
+                                onclick="event.stopPropagation(); deleteLessonDate('${group}', '${d}')"
+                                title="Удалить колонку ${formatLessonDate(d)}">×</button>
+                    </div>
                 </th>`;
         }).join('')
     ).join('');
@@ -1689,7 +1930,7 @@ function renderJournalTable(group) {
     `;
 }
 
-// ---- Выставление отметки ----
+// ---- Выставление отметки в ячейку ----
 function openMarkModal(studentId, studentName, lessonDate, entryId) {
     document.getElementById('markModal')?.remove();
 
@@ -1717,7 +1958,7 @@ function openMarkModal(studentId, studentName, lessonDate, entryId) {
 
                 <div class="modal-body space-y-4">
                     <div>
-                        <label class="form-label">Балл / оценка</label>
+                        <label class="form-label">Балл / оценка (1–10)</label>
                         <input type="number" id="markValueInput" class="form-input"
                                placeholder="Например: 5, 8, 10" min="-999" max="999" />
                     </div>
@@ -1788,6 +2029,7 @@ async function saveMarkFromInput(studentId, lessonDate) {
     }
     const points = Number(val);
     const comment = commentInp ? commentInp.value.trim() : '';
+
     await saveMark(studentId, lessonDate, 'grade', points, comment);
 }
 
@@ -1807,7 +2049,8 @@ async function saveMark(studentId, lessonDate, type, pointsOverride, commentOver
             lesson_date: lessonDate,
             points,
             type,
-            comment: comment || null
+            comment: comment || null,
+            xp: type === 'grade' ? Number(points) * 10 : 0
         })
     });
 
@@ -1830,7 +2073,7 @@ async function deleteMarkEntry(entryId, studentId) {
     await loadJournal(state.journalGroup);
 }
 
-// ---- Календарь добавления дат ----
+// ---- Календарь добавления нескольких дат занятий ----
 function openAddLessonDatesModal() {
     document.getElementById('addLessonDatesModal')?.remove();
 
@@ -1913,6 +2156,7 @@ function renderCalendar() {
 
     const firstDay = new Date(year, month, 1);
     const daysInMonth = new Date(year, month + 1, 0).getDate();
+
     const startWeekday = (firstDay.getDay() + 6) % 7;
 
     const existingSet = new Set(state.journalLessons || []);
@@ -2029,7 +2273,10 @@ async function submitLessonDates() {
 
     const res = await api('/api/teacher/journal/lessons', {
         method: 'POST',
-        body: JSON.stringify({ group: state.journalGroup, dates })
+        body: JSON.stringify({
+            group: state.journalGroup,
+            dates
+        })
     });
 
     if (!res.ok) {
@@ -2044,15 +2291,19 @@ async function submitLessonDates() {
 async function deleteLessonDate(group, date) {
     if (!confirm(`Удалить колонку ${formatLessonDate(date)} вместе со всеми отметками за этот день?`)) return;
 
-    const res = await api(`/api/teacher/journal/lessons/${group}/${date}`, { method: 'DELETE' });
+    const res = await api(`/api/teacher/journal/lessons/${group}/${date}`, {
+        method: 'DELETE'
+    });
+
     if (!res.ok) {
         alert('Не удалось удалить дату');
         return;
     }
+
     await loadJournal(group);
 }
 
-// ---- Модалка активности студента ----
+// ---- Модалка подробной активности студента (журнал + решённые задачи) ----
 async function openStudentActivityModal(studentId) {
     document.getElementById('studentActivityModal')?.remove();
 
@@ -2083,6 +2334,7 @@ async function openStudentActivityModal(studentId) {
         </div>
     `;
     document.body.appendChild(modal);
+
     await loadStudentActivity(studentId);
 }
 
@@ -2102,6 +2354,13 @@ async function loadStudentActivity(studentId) {
     if (titleEl) {
         titleEl.textContent = `${student.username} · группа ${String(student.group_label || '').replace('-', '.')}`;
     }
+
+    // Связываем XP из активностей, баллы журнала и итоговую оценку
+    const totalActivityXP = (completions || []).reduce((sum, item) => sum + (Number(item.earned_xp) || 0), 0);
+    const journalPoints = Number(journal.total_points) || 0;
+    const effectivePoints = calcEffectivePoints(journalPoints, totalActivityXP);
+    const effectiveGrade = calcGradeByPoints(effectivePoints);
+    const linkedXP = calcLinkedXP(totalActivityXP, journalPoints);
 
     const journalEntriesHtml = journal.entries.length
         ? journal.entries.map(e => `
@@ -2159,18 +2418,22 @@ async function loadStudentActivity(studentId) {
         : '<tr><td colspan="5" class="text-mute text-center">Пока ничего не решено</td></tr>';
 
     c.innerHTML = `
-        <div class="grid grid-cols-3 gap-4 mb-6">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
             <div class="stat-tile">
                 <div class="stat-label">Посещения</div>
                 <div class="stat-value">${journal.entries.filter(e => e.type === 'visit').length}</div>
             </div>
             <div class="stat-tile">
                 <div class="stat-label">Итого баллов</div>
-                <div class="stat-value">${journal.total_points}</div>
+                <div class="stat-value">${effectivePoints}</div>
             </div>
             <div class="stat-tile">
                 <div class="stat-label">Оценка</div>
-                <div class="stat-value">${journal.grade}</div>
+                <div class="stat-value">${effectiveGrade}</div>
+            </div>
+            <div class="stat-tile">
+                <div class="stat-label">Опыт (XP)</div>
+                <div class="stat-value">${linkedXP}</div>
             </div>
         </div>
 
@@ -2274,14 +2537,18 @@ function renderTeacherMaterials() {
 
             <div id="teacherMaterialsContent" class="space-y-6">
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                    <div class="panel"><div class="panel-body">
-                        <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
-                        <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
-                    </div></div>
-                    <div class="panel"><div class="panel-body">
-                        <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
-                        <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
-                    </div></div>
+                    <div class="panel">
+                        <div class="panel-body">
+                            <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
+                            <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
+                        </div>
+                    </div>
+                    <div class="panel">
+                        <div class="panel-body">
+                            <div class="skeleton skeleton-line" style="width:40%; height:20px;"></div>
+                            <div class="skeleton skeleton-line mt-4" style="width:80%;"></div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -2296,7 +2563,7 @@ function setTeacherGroup(group) {
     renderTeacherMaterialsContent();
 }
 
-// ---- Добавить лекцию ----
+// ---- Модалка «Добавить лекцию» ----
 function openAddLectureModal() {
     document.getElementById('addLectureModal')?.remove();
 
@@ -2380,7 +2647,7 @@ function closeAddLectureModal() {
     document.getElementById('addLectureModal')?.remove();
 }
 
-// ---- Добавить активность ----
+// ---- Модалка «Добавить активность» ----
 function openAddActivityModal() {
     document.getElementById('addActivityModal')?.remove();
 
@@ -2516,9 +2783,11 @@ function openAddActivityModal() {
     `;
 
     document.body.appendChild(modal);
+
     loadTaskFilesForSelect('actServerFileName', '');
     handleActTypeChange();
     renderQuestionsList();
+
     setTimeout(() => document.getElementById('actTitle')?.focus(), 50);
 }
 
@@ -2578,7 +2847,6 @@ function removeActQuestion(index) {
 }
 
 function updateActQuestion(index, field, value) {
-    if (!_tempQuestions[index]) return;
     if (field === 'text') _tempQuestions[index].text = value;
     if (field === 'opt0') _tempQuestions[index].options[0] = value;
     if (field === 'opt1') _tempQuestions[index].options[1] = value;
@@ -2818,11 +3086,6 @@ function renderTeacherLectureItem(l) {
                 </div>
             </div>
 
-            <button onclick="openLecture(${l.id})"
-                    class="btn-icon" title="Открыть">
-                <i class="fas fa-up-right-from-square"></i>
-            </button>
-
             <button onclick="toggleLectureVisibility(${l.id}, ${isVisible ? 0 : 1})"
                     class="btn-icon" title="${isVisible ? 'Скрыть' : 'Показать'}">
                 <i class="fas fa-${isVisible ? 'eye' : 'eye-slash'}"></i>
@@ -2867,11 +3130,6 @@ function renderTeacherActivityItem(a) {
                 </div>
             </div>
 
-            <button onclick="openTeacherActivityPreview(${a.id})"
-                    class="btn-icon" title="Открыть">
-                <i class="fas fa-up-right-from-square"></i>
-            </button>
-
             <button onclick="toggleActivityVisibility(${a.id}, ${isVisible ? 0 : 1})"
                     class="btn-icon" title="${isVisible ? 'Скрыть' : 'Показать'}">
                 <i class="fas fa-${isVisible ? 'eye' : 'eye-slash'}"></i>
@@ -2888,148 +3146,6 @@ function renderTeacherActivityItem(a) {
                 <i class="fas fa-trash"></i>
             </button>
         </div>
-    `;
-}
-
-// ---- Просмотр активности преподавателем ----
-async function openTeacherActivityPreview(id) {
-    document.getElementById('teacherActivityPreview')?.remove();
-
-    const modal = document.createElement('div');
-    modal.id = 'teacherActivityPreview';
-    modal.innerHTML = `
-        <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
-            <div class="modal" style="max-width: 820px;">
-                <div class="modal-header">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
-                             style="background:var(--rose-100); color:var(--rose-500);">
-                            <i class="fas fa-eye"></i>
-                        </div>
-                        <h2 style="margin:0;">Просмотр активности</h2>
-                    </div>
-                    <button type="button" class="btn-icon"
-                            onclick="document.getElementById('teacherActivityPreview').remove()">
-                        <i class="fas fa-times"></i>
-                    </button>
-                </div>
-                <div class="modal-body" id="teacherActivityPreviewBody">
-                    <div class="skeleton skeleton-line" style="width:50%;"></div>
-                </div>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(modal);
-
-    const { ok, data } = await api(`/api/teacher/activities/${id}`);
-    const body = document.getElementById('teacherActivityPreviewBody');
-    if (!body) return;
-
-    if (!ok) {
-        body.innerHTML = '<div class="text-mute">Не удалось загрузить активность</div>';
-        return;
-    }
-
-    const cfg = TYPE_CONFIG[data.type] || TYPE_CONFIG.custom;
-    const isQuiz = data.type === 'test' || data.type === 'quiz';
-
-    let fileHtml = '';
-    if (data.file_data && data.file_name) {
-        fileHtml = `
-            <div class="mt-4 flex items-center gap-3 flex-wrap">
-                <a href="data:application/octet-stream;base64,${data.file_data}"
-                   download="${escapeHtml(data.file_name)}"
-                   class="btn btn-secondary btn-sm">
-                    <i class="fas fa-download"></i> ${escapeHtml(data.file_name)}
-                </a>
-            </div>`;
-    } else if (data.file_name) {
-        fileHtml = `
-            <div class="mt-4 flex items-center gap-3 flex-wrap">
-                <a href="/tasks/${encodeURIComponent(data.file_name)}"
-                   target="_blank"
-                   class="btn btn-secondary btn-sm">
-                    <i class="fas fa-download"></i> ${escapeHtml(data.file_name)}
-                </a>
-            </div>`;
-    }
-
-    let customAnswerHtml = '';
-    if (data.type === 'custom' && data.correct_answer) {
-        customAnswerHtml = `
-            <div class="mt-4 p-3 rounded-xl"
-                 style="background: var(--mint-50); border: 1px solid var(--mint-200);">
-                <span class="text-xs font-bold uppercase tracking-wider"
-                      style="color: var(--mint-500);">Правильный ответ:</span>
-                <span class="font-bold text-ink ml-2">${escapeHtml(data.correct_answer)}</span>
-            </div>`;
-    }
-
-    let questionsHtml = '';
-    if (isQuiz && data.questions && data.questions.length) {
-        questionsHtml = `
-            <div class="mt-6">
-                <h3 class="text-xs font-bold uppercase tracking-wider text-mute mb-3">
-                    Вопросы (${data.questions.length})
-                </h3>
-                <div class="space-y-3">
-                    ${data.questions.map((q, i) => {
-                        const isText = (q.question_type || 'choice') === 'text';
-                        let answerHtml = '';
-                        if (isText) {
-                            answerHtml = `
-                                <div class="text-sm mt-2">
-                                    <span class="font-bold" style="color: var(--mint-500);">Ответ:</span>
-                                    ${escapeHtml(q.correct_text || '—')}
-                                </div>`;
-                        } else {
-                            answerHtml = `
-                                <div class="space-y-1 mt-2">
-                                    ${(q.options || []).map((opt, oi) => {
-                                        const correct = Number(q.correct_option) === oi;
-                                        return `
-                                            <div class="text-sm p-2 rounded"
-                                                 style="${correct
-                                                     ? 'background: var(--mint-50); color: var(--mint-500); font-weight:700;'
-                                                     : 'color: var(--ink);'}">
-                                                ${correct ? '✓ ' : '&nbsp;&nbsp; '}${escapeHtml(opt)}
-                                            </div>`;
-                                    }).join('')}
-                                </div>`;
-                        }
-                        return `
-                            <div class="p-4 rounded-xl"
-                                 style="background: var(--cream-50); border: 1px solid var(--line);">
-                                <div class="font-bold text-ink">
-                                    #${i + 1}. ${escapeHtml(q.question_text)}
-                                </div>
-                                ${answerHtml}
-                            </div>`;
-                    }).join('')}
-                </div>
-            </div>`;
-    }
-
-    body.innerHTML = `
-        <div class="inline-flex items-center gap-2 mb-3 flex-wrap">
-            <span class="badge ${cfg.badge}">
-                <i class="fas ${cfg.icon}"></i> ${cfg.label}
-            </span>
-            <span class="badge badge-rose">
-                <i class="fas fa-star"></i> ${data.xp || 10} XP
-            </span>
-            ${data.time_limit ? `<span class="badge badge-neutral">${data.time_limit} сек</span>` : ''}
-            ${Number(data.is_visible) === 1
-                ? '<span class="badge badge-mint">Видима</span>'
-                : '<span class="badge badge-neutral">Скрыта</span>'}
-        </div>
-        <h2 style="margin: 0 0 12px 0; font-size: 1.5rem;">${escapeHtml(data.title)}</h2>
-        <div class="text-ink whitespace-pre-wrap leading-relaxed" style="font-size: 1rem;">
-            ${escapeHtml(data.description || 'Без описания')}
-        </div>
-        ${fileHtml}
-        ${customAnswerHtml}
-        ${questionsHtml}
     `;
 }
 
@@ -3094,6 +3210,7 @@ function openEditLectureModal(id) {
 
     const modal = document.createElement('div');
     modal.id = 'editLectureModal';
+
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
             <div class="modal" style="max-width: 560px;">
@@ -3172,6 +3289,7 @@ function openEditLectureModal(id) {
     document.getElementById('editLecContent').value = lec.content || '';
 
     loadLectureFilesForSelect('editLecFileName', lec.file_name || '');
+
     document.getElementById('editLectureForm').dataset.editId = String(id);
 }
 
@@ -3185,14 +3303,19 @@ function openEditActivityModal(id) {
         ? act.questions.map(q => ({
               text: q.question_text || q.text,
               question_type: q.question_type || 'choice',
-              options: q.options || [],
+              options: q.options || ['', '', ''],
               correct: q.correct_option !== undefined ? q.correct_option : q.correct,
               correct_text: q.correct_text || ''
           }))
         : [];
 
+    _editActFileData = null;
+    _editActFileName = null;
+    _editActFileType = null;
+
     const modal = document.createElement('div');
     modal.id = 'editActivityModal';
+
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
             <div class="modal" style="max-width: 640px;">
@@ -3230,11 +3353,19 @@ function openEditActivityModal(id) {
                             </div>
                         </div>
 
+                        <div class="form-group mb-0">
+                            <label class="form-label">Группы</label>
+                            <div id="editActGroups" class="checkbox-group">
+                                <label><input type="checkbox" value="3-1" class="form-checkbox edit-act-group-cb" /> 3.1</label>
+                                <label><input type="checkbox" value="3-2" class="form-checkbox edit-act-group-cb" /> 3.2</label>
+                                <label><input type="checkbox" value="4-1" class="form-checkbox edit-act-group-cb" /> 4.1</label>
+                            </div>
+                        </div>
+
                         <div class="grid grid-cols-2 gap-3">
                             <div class="form-group mb-0">
                                 <label class="form-label">Тип активности</label>
-                                <select id="editActType" class="form-select"
-                                        required onchange="handleEditActTypeChange()">
+                                <select id="editActType" class="form-select" required onchange="handleEditActTypeChange()">
                                     <option value="custom">Задача</option>
                                     <option value="cipher">Шифр</option>
                                     <option value="quiz">Квиз</option>
@@ -3244,9 +3375,7 @@ function openEditActivityModal(id) {
                             </div>
                             <div class="form-group mb-0">
                                 <label class="form-label">Опыт (XP)</label>
-                                <input type="number" id="editActXp" class="form-input"
-                                       value="${act.xp || 10}"
-                                       min="1" max="100" required />
+                                <input type="number" id="editActXp" class="form-input" min="1" max="100" required />
                             </div>
                         </div>
 
@@ -3257,34 +3386,18 @@ function openEditActivityModal(id) {
 
                         <div class="form-group mb-0">
                             <label class="form-label">Описание / условие</label>
-                            <textarea id="editActDesc" class="form-textarea" rows="3"></textarea>
+                            <textarea id="editActDesc" class="form-textarea" rows="3" required></textarea>
                         </div>
 
                         <div id="editCustomAnswerContainer" class="form-group mb-0">
                             <label class="form-label">Правильный ответ (для задачи)</label>
-                            <input type="text" id="editActCorrectAnswer" class="form-input"
-                                   value="${escapeHtml(act.correct_answer || '')}" />
+                            <input type="text" id="editActCorrectAnswer" class="form-input" />
                         </div>
 
-                        ${act.file_name ? `
-                        <div class="p-3 rounded-xl text-sm flex items-center gap-2"
-                             style="background: var(--cream-50); border: 1px solid var(--line);">
-                            <i class="fas fa-file text-mute"></i>
-                            <span class="text-mute">Текущий файл:</span>
-                            <span class="font-semibold text-ink">${escapeHtml(act.file_name)}</span>
-                        </div>` : ''}
-
                         <div class="form-group mb-0">
-                            <div class="flex justify-between items-center" style="margin-bottom: 8px;">
-                                <label class="form-label" style="margin:0;">Новый файл из папки tasks</label>
-                                <button type="button"
-                                        onclick="loadTaskFilesForSelect('editActServerFileName', '')"
-                                        class="btn btn-ghost btn-sm">
-                                    <i class="fas fa-sync-alt"></i>
-                                </button>
-                            </div>
+                            <label class="form-label">Файл из папки tasks</label>
                             <select id="editActServerFileName" class="form-select">
-                                <option value="">-- Не менять --</option>
+                                <option value="">-- Не использовать --</option>
                             </select>
                         </div>
 
@@ -3292,18 +3405,17 @@ function openEditActivityModal(id) {
                              style="border:2px dashed var(--line-strong); background: var(--cream-50);">
                             <input type="file" id="editActFile"
                                    class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                                   onchange="handleEditActFileSelect(this)" />
+                                   onchange="handleEditFileSelect(this)" />
                             <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-1"></i>
                             <div class="text-xs text-mute" id="editActFileNameDisplay">
-                                ${act.file_name ? 'Заменить файл с компьютера' : 'Прикрепить файл'}
+                                Нажмите, чтобы прикрепить новый файл
                             </div>
                         </div>
 
                         <div id="editQuizTimeLimitContainer" class="hidden form-group mb-0">
                             <label class="form-label">Время на квиз (секунд)</label>
                             <input type="number" id="editActTimeLimit" class="form-input"
-                                   value="${act.time_limit || 300}"
-                                   min="30" max="3600" />
+                                   value="300" min="30" max="3600" />
                         </div>
 
                         <div id="editActQuestionsContainer"
@@ -3311,10 +3423,9 @@ function openEditActivityModal(id) {
                              style="border-color:var(--line);">
                             <div class="flex justify-between items-center">
                                 <label class="form-label" style="margin:0;">Вопросы</label>
-                                <button type="button"
-                                        onclick="addEditActQuestion()"
+                                <button type="button" onclick="addEditActQuestion()"
                                         class="btn btn-secondary btn-sm">
-                                    <i class="fas fa-plus"></i> Добавить
+                                    <i class="fas fa-plus"></i> Добавить вопрос
                                 </button>
                             </div>
                             <div id="editActQuestionsList" class="space-y-3"></div>
@@ -3337,28 +3448,44 @@ function openEditActivityModal(id) {
 
     document.body.appendChild(modal);
 
-    document.getElementById('editActCourse').value = String(act.course);
+    document.getElementById('editActCourse').value = String(act.course || 3);
     updateTeacherSemesterOptions('editAct');
-    document.getElementById('editActSemester').value = String(act.semester);
-    document.getElementById('editActType').value = act.type;
-    document.getElementById('editActTitle').value = act.title;
+    document.getElementById('editActSemester').value = String(act.semester || 1);
+
+    const groupStr = act.groups || act.group || act.group_label || '';
+    document.querySelectorAll('.edit-act-group-cb').forEach(cb => {
+        if (groupStr.includes(cb.value) || (act.course && cb.value.startsWith(String(act.course)) && !groupStr)) {
+            cb.checked = true;
+        }
+    });
+
+    document.getElementById('editActType').value = act.type || 'custom';
+    document.getElementById('editActXp').value = act.xp || 10;
+    document.getElementById('editActTitle').value = act.title || '';
     document.getElementById('editActDesc').value = act.description || '';
+    document.getElementById('editActCorrectAnswer').value = act.correct_answer || '';
+    document.getElementById('editActTimeLimit').value = act.time_limit || 300;
 
-    _editActFileData = null;
-    _editActFileName = null;
-    _editActFileType = null;
-
+    loadTaskFilesForSelect('editActServerFileName', act.file_name || '');
     handleEditActTypeChange();
     renderEditQuestionsList();
-    loadTaskFilesForSelect('editActServerFileName', '');
 
     document.getElementById('editActivityForm').dataset.editId = String(id);
 }
 
-// ---- Редактирование: тип активности ----
 function handleEditActTypeChange() {
     const type = document.getElementById('editActType')?.value;
     const isQuiz = type === 'test' || type === 'quiz';
+
+    const cbs = document.querySelectorAll('.edit-act-group-cb');
+    cbs.forEach(cb => {
+        if (type === 'cipher' && cb.value !== '3-1') {
+            cb.checked = false;
+            cb.disabled = true;
+        } else {
+            cb.disabled = false;
+        }
+    });
 
     const qContainer = document.getElementById('editActQuestionsContainer');
     const tlContainer = document.getElementById('editQuizTimeLimitContainer');
@@ -3408,7 +3535,7 @@ function renderEditQuestionsList() {
             <div class="p-5 text-center text-sm text-mute rounded-xl"
                  style="border:1px dashed var(--line-strong);">
                 <i class="fas fa-info-circle mr-1"></i>
-                Нажмите «Добавить», чтобы создать вопрос
+                Нажмите «Добавить вопрос», чтобы создать первый
             </div>
         `;
         return;
@@ -3441,20 +3568,20 @@ function renderEditQuestionsList() {
                            value="${escapeHtml(q.correct_text || '')}"
                            oninput="updateEditActQuestion(${i}, 'correct_text', this.value)"
                            class="form-input"
-                           placeholder="Например: 42" />
+                           placeholder="Например: 42" required />
                 </div>`
             : `
                 <div class="space-y-2">
                     ${[0, 1, 2].map(idx => `
                         <div class="flex items-center gap-2">
                             <input type="radio" name="ecorrect_${i}" value="${idx}" class="form-radio"
-                                   ${q.correct === idx ? 'checked' : ''}
+                                   ${Number(q.correct) === idx ? 'checked' : ''}
                                    onchange="updateEditActQuestion(${i}, 'correct', ${idx})" />
                             <input type="text"
                                    value="${escapeHtml((q.options && q.options[idx]) || '')}"
                                    oninput="updateEditActQuestion(${i}, 'opt${idx}', this.value)"
                                    class="form-input"
-                                   placeholder="Вариант ${idx + 1}" />
+                                   placeholder="Вариант ${idx + 1}" required />
                         </div>
                     `).join('')}
                 </div>`;
@@ -3475,7 +3602,7 @@ function renderEditQuestionsList() {
                            value="${escapeHtml(q.text)}"
                            oninput="updateEditActQuestion(${i}, 'text', this.value)"
                            class="form-input"
-                           placeholder="Текст вопроса" />
+                           placeholder="Текст вопроса" required />
                 </div>
 
                 ${typeSwitcher}
@@ -3485,89 +3612,108 @@ function renderEditQuestionsList() {
     }).join('');
 }
 
-// ============ ЗАГРУЗКА ФАЙЛОВ В СЕЛЕКТЫ ============
-async function loadLectureFilesForSelect(selectId, currentValue) {
+// ============ РАБОТА С ФАЙЛАМИ И ВЫБОР ИЗ ПАПОК ============
+async function loadLectureFilesForSelect(selectId, selectedFile) {
     const sel = document.getElementById(selectId);
     if (!sel) return;
-    const res = await api('/api/teacher/lectures/files');
-    const files = res.ok && Array.isArray(res.data) ? res.data : [];
-
-    const opts = ['<option value="">-- Без файла (только текст) --</option>'];
-    for (const f of files) {
-        opts.push(`<option value="${escapeHtml(f)}" ${f === currentValue ? 'selected' : ''}>${escapeHtml(f)}</option>`);
+    try {
+        const { ok, data } = await api('/api/teacher/files/lectures');
+        const files = ok && Array.isArray(data.files) ? data.files : (Array.isArray(data) ? data : []);
+        sel.innerHTML = '<option value="">-- Без файла (только текст) --</option>' +
+            files.map(f => `<option value="${escapeHtml(f)}" ${f === selectedFile ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
+    } catch (e) {
+        // Если эндпоинт недоступен, оставляем базовый option
     }
-    sel.innerHTML = opts.join('');
 }
 
-async function loadTaskFilesForSelect(selectId, currentValue) {
+async function loadTaskFilesForSelect(selectId, selectedFile) {
     const sel = document.getElementById(selectId);
     if (!sel) return;
-    const res = await api('/api/teacher/tasks/files');
-    const files = res.ok && Array.isArray(res.data) ? res.data : [];
-
-    const opts = ['<option value="">-- Не использовать --</option>'];
-    for (const f of files) {
-        opts.push(`<option value="${escapeHtml(f)}" ${f === currentValue ? 'selected' : ''}>${escapeHtml(f)}</option>`);
+    try {
+        const { ok, data } = await api('/api/teacher/files/tasks');
+        const files = ok && Array.isArray(data.files) ? data.files : (Array.isArray(data) ? data : []);
+        sel.innerHTML = '<option value="">-- Не использовать --</option>' +
+            files.map(f => `<option value="${escapeHtml(f)}" ${f === selectedFile ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
+    } catch (e) {
+        // Если эндпоинт недоступен, оставляем базовый option
     }
-    sel.innerHTML = opts.join('');
 }
 
-// ============ ВЫБОР ФАЙЛА С КОМПЬЮТЕРА ============
 async function handleFileSelect(input) {
-    if (!input.files || !input.files.length) return;
+    if (!input || !input.files || !input.files[0]) return;
     const file = input.files[0];
-    const reader = new FileReader();
-    reader.onload = () => {
-        _selectedFileData = reader.result.split(',')[1];
-        _selectedFileName = file.name;
-        _selectedFileType = file.type || 'application/octet-stream';
-        const disp = document.getElementById('fileNameDisplay');
-        if (disp) disp.textContent = file.name;
-    };
-    reader.readAsDataURL(file);
+    if (file.size > 10 * 1024 * 1024) {
+        alert('Файл слишком большой (макс 10 МБ)');
+        input.value = '';
+        return;
+    }
+    _selectedFileName = file.name;
+    _selectedFileType = file.type || 'application/octet-stream';
+    _selectedFileData = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.readAsDataURL(file);
+    });
+    const disp = document.getElementById('fileNameDisplay');
+    if (disp) disp.textContent = file.name;
 }
 
-async function handleEditActFileSelect(input) {
-    if (!input.files || !input.files.length) return;
+async function handleEditFileSelect(input) {
+    if (!input || !input.files || !input.files[0]) return;
     const file = input.files[0];
-    const reader = new FileReader();
-    reader.onload = () => {
-        _editActFileData = reader.result.split(',')[1];
-        _editActFileName = file.name;
-        _editActFileType = file.type || 'application/octet-stream';
-        const disp = document.getElementById('editActFileNameDisplay');
-        if (disp) disp.textContent = file.name;
-    };
-    reader.readAsDataURL(file);
+    if (file.size > 10 * 1024 * 1024) {
+        alert('Файл слишком большой (макс 10 МБ)');
+        input.value = '';
+        return;
+    }
+    _editActFileName = file.name;
+    _editActFileType = file.type || 'application/octet-stream';
+    _editActFileData = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.readAsDataURL(file);
+    });
+    const disp = document.getElementById('editActFileNameDisplay');
+    if (disp) disp.textContent = file.name;
 }
 
-// ============ ПРОВЕРКА РАБОТ (преподаватель) ============
+// ============ ПРОВЕРКА РАБОТ (ПРЕПОДАВАТЕЛЬ) ============
 function renderTeacherSubmissions() {
+    injectCustomStyles();
     return `
-        <div class="page-wrap fade-in">
+        <div class="page-wrap fade-in" style="max-width: 1024px;">
             <div class="page-header">
-                <div class="page-header-icon"><i class="fas fa-camera"></i></div>
-                <div class="page-header-text grow">
+                <div class="page-header-icon" style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); color: #fff;">
+                    <i class="fas fa-camera"></i>
+                </div>
+                <div class="page-header-text">
                     <h1>Проверка работ</h1>
                     <p>Фото решений задач от студентов</p>
                 </div>
             </div>
-            <div id="submissionsList" class="space-y-4">
-                <div class="panel"><div class="panel-body">
-                    <div class="skeleton skeleton-line" style="width:50%;"></div>
-                </div></div>
+
+            <div id="submissionsList">
+                <div class="submission-card">
+                    <div class="submission-card-header">
+                        <div class="skeleton skeleton-line" style="width:30%;"></div>
+                    </div>
+                    <div class="submission-card-body">
+                        <div class="skeleton" style="width:96px; height:96px; border-radius:10px;"></div>
+                    </div>
+                </div>
             </div>
         </div>
     `;
 }
 
-async function loadTeacherSubmissions() {
-    const c = document.getElementById('submissionsList');
-    if (!c) return;
+async function loadSubmissions() {
+    injectCustomStyles();
+    const container = document.getElementById('submissionsList');
+    if (!container) return;
 
     const { ok, data } = await api('/api/teacher/submissions');
     if (!ok) {
-        c.innerHTML = `
+        container.innerHTML = `
             <div class="panel p-8 text-center" style="color:var(--coral-500);">
                 <i class="fas fa-exclamation-triangle text-3xl mb-2"></i>
                 <div class="font-bold">Не удалось загрузить работы</div>
@@ -3575,542 +3721,532 @@ async function loadTeacherSubmissions() {
         return;
     }
 
-    const subs = data.submissions || [];
+    _submissions = Array.isArray(data) ? data : (data.submissions || []);
 
-    if (!subs.length) {
-        c.innerHTML = emptyState(
+    if (!_submissions.length) {
+        container.innerHTML = emptyState(
             'fa-camera',
             'Работ пока нет',
-            'Как только студенты пришлют решения — они появятся здесь'
+            'Студенты ещё не прикрепляли фото решений'
         );
         return;
     }
 
-    c.innerHTML = subs.map(s => {
-        const checked = Number(s.checked);
-        const photosHtml = s.photos && s.photos.length
-            ? `<div class="flex flex-wrap gap-3">
-                ${s.photos.map(p => `
-                    <img src="data:image/jpeg;base64,${p.photo_data}"
-                         class="photo-thumb"
-                         style="width:140px; height:140px;"
-                         onclick="openPhotoModal(this.src)" />
-                `).join('')}
-            </div>`
-            : '<span class="text-xs text-mute">Студент не прикрепил фото</span>';
+    container.innerHTML = _submissions.map(s => {
+        const checked = Number(s.checked) || 0;
+        const isCorrect = checked === 1;
+        const isIncorrect = checked === 2;
+
+        const correctBtnStyle = isCorrect
+            ? 'background:#10b981 !important; color:#fff !important; border:1px solid #10b981 !important; box-shadow:0 4px 12px rgba(16,185,129,.35); font-weight:700;'
+            : 'background:#fff; color:#1f2937; border:1px solid #e5e7eb;';
+
+        const incorrectBtnStyle = isIncorrect
+            ? 'background:#ef4444 !important; color:#fff !important; border:1px solid #ef4444 !important; box-shadow:0 4px 12px rgba(239,68,68,.35); font-weight:700;'
+            : 'background:#fff; color:#1f2937; border:1px solid #e5e7eb;';
+
+        const photosHtml = Array.isArray(s.photos) && s.photos.length
+            ? s.photos.map(p => `
+                <img src="data:image/jpeg;base64,${p.photo_data}"
+                     class="submission-photo"
+                     onclick="openPhotoModal(this.src)"
+                     title="Открыть фото" />
+              `).join('')
+            : (s.photo_data
+                ? `<img src="data:image/jpeg;base64,${s.photo_data}"
+                        class="submission-photo"
+                        onclick="openPhotoModal(this.src)"
+                        title="Открыть фото" />`
+                : '');
+
+        const dateStr = s.completed_at || s.created_at || '';
+        const answerPreview = s.answer ? escapeHtml(s.answer) : '';
 
         return `
-            <div class="panel">
-                <div class="panel-header flex-wrap">
+            <div class="submission-card" data-submission-id="${s.id}">
+                <div class="submission-card-header">
                     <div class="min-w-0">
-                        <div class="font-bold text-ink truncate">
-                            ${escapeHtml(s.username)}
-                        </div>
-                        <div class="text-xs text-mute">
-                            ${escapeHtml(s.title)} · ${formatDate(s.completed_at)}
+                        <div class="font-bold text-ink truncate">${escapeHtml(s.username || s.student_name || 'Студент')}</div>
+                        <div class="text-xs text-mute truncate">
+                            ${answerPreview ? `${answerPreview} · ` : ''}${escapeHtml(formatDate(dateStr))}
                         </div>
                     </div>
-                    <div class="flex gap-2 flex-wrap">
-                        <button onclick="checkSubmission(${s.student_id}, ${s.activity_id}, 1)"
-                                class="btn btn-sm ${checked === 1 ? 'btn-primary' : 'btn-secondary'}">
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button"
+                                onclick="checkSubmission(${s.id}, 1)"
+                                class="btn btn-sm"
+                                style="${correctBtnStyle}">
                             <i class="fas fa-check"></i> Верно
                         </button>
-                        <button onclick="checkSubmission(${s.student_id}, ${s.activity_id}, 2)"
-                                class="btn btn-sm ${checked === 2 ? 'btn-danger' : 'btn-secondary'}">
+                        <button type="button"
+                                onclick="checkSubmission(${s.id}, 2)"
+                                class="btn btn-sm"
+                                style="${incorrectBtnStyle}">
                             <i class="fas fa-times"></i> Неверно
                         </button>
-                        <button onclick="checkSubmission(${s.student_id}, ${s.activity_id}, 0)"
-                                class="btn btn-ghost btn-sm"
-                                title="Сбросить проверку">
+                        <button type="button"
+                                onclick="checkSubmission(${s.id}, 0)"
+                                class="btn-icon"
+                                title="Сбросить отметку">
                             <i class="fas fa-undo"></i>
                         </button>
                     </div>
                 </div>
-                <div class="panel-body">
-                    ${photosHtml}
+                <div class="submission-card-body">
+                    <div class="flex flex-wrap gap-3 items-start">
+                        ${photosHtml || '<span class="text-xs text-mute">Фото отсутствует</span>'}
+                    </div>
                 </div>
             </div>
         `;
     }).join('');
 }
 
-async function checkSubmission(studentId, activityId, verdict) {
-    const res = await api('/api/teacher/completions/check', {
+async function checkSubmission(id, checkedValue) {
+    const res = await api(`/api/teacher/submissions/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ studentId, activityId, verdict })
+        body: JSON.stringify({ checked: checkedValue })
     });
+
     if (!res.ok) {
-        alert(res.data?.message || 'Не удалось обновить статус');
-        return;
+        // fallback: возможно, роут называется photos или task-photos
+        const res2 = await api(`/api/teacher/photos/${id}/check`, {
+            method: 'PATCH',
+            body: JSON.stringify({ checked: checkedValue })
+        });
+        if (!res2.ok) {
+            alert(res2.data?.message || 'Не удалось сохранить отметку');
+            return;
+        }
     }
-    await loadTeacherSubmissions();
+
+    await loadSubmissions();
 }
 
-// ============ НАВИГАЦИЯ / РЕНДЕР / ИНИЦИАЛИЗАЦИЯ ============
-function ensureAppRoot() {
-    let root = document.getElementById('app');
-    if (!root) {
-        root = document.createElement('div');
-        root.id = 'app';
-        document.body.appendChild(root);
+// ============ ОБРАБОТЧИКИ ФОРМ И НАВИГАЦИЯ ============
+function navigate(page, params = {}) {
+    state.currentPage = page;
+    if (params && params.id) {
+        state.activityId = params.id;
     }
-    return root;
+    render();
 }
 
 function render() {
-    const root = ensureAppRoot();
+    const app = document.getElementById('app') || document.body;
+    const root = document.getElementById('app') || document.getElementById('root') || document.getElementById('main');
 
-    if (!state.isAuthenticated) {
-        if (state.currentPage === 'register') {
-            root.innerHTML = renderRegisterPage();
-        } else {
-            root.innerHTML = renderLoginPage();
+    // Если контейнер #app/#root существует, рендерим в него, иначе в body
+    const target = document.getElementById('app') || document.getElementById('root');
+    const contentHtml = (() => {
+        if (!state.isAuthenticated) {
+            if (state.currentPage === 'register') return renderRegisterPage();
+            return renderLoginPage();
         }
-        return;
-    }
-
-    const pageRenderers = {
-        'materials': renderMaterialsPage,
-        'activity': renderActivityPage,
-        'leaderboard': renderLeaderboardPage,
-        'profile': renderProfilePage,
-        'teacher': renderTeacherHome,
-        'teacher-students': renderTeacherStudents,
-        'teacher-materials': renderTeacherMaterials,
-        'teacher-submissions': renderTeacherSubmissions
-    };
-
-    const renderer = pageRenderers[state.currentPage] || (
-        state.role === 'teacher' ? renderTeacherMaterials : renderMaterialsPage
-    );
-
-    root.innerHTML = renderHeader() + renderer();
-}
-
-async function loadCurrentPage() {
-    if (!state.isAuthenticated) return;
-
-    try {
         switch (state.currentPage) {
-            case 'materials':
-                await loadMaterials();
-                break;
-            case 'activity':
-                await loadActivity();
-                break;
-            case 'leaderboard':
-                await loadLeaderboard();
-                break;
-            case 'profile':
-                await loadProfilePage();
-                break;
-            case 'teacher':
-                await loadTeacherHomeStats();
-                break;
-            case 'teacher-students':
-                await loadJournal(state.teacherGroupFilter);
-                break;
-            case 'teacher-materials':
-                await loadTeacherMaterials();
-                break;
-            case 'teacher-submissions':
-                await loadTeacherSubmissions();
-                break;
+            case 'materials': return renderMaterialsPage();
+            case 'activity': return renderActivityPage();
+            case 'profile': return renderProfilePage();
+            case 'leaderboard': return renderLeaderboardPage();
+            case 'teacher': return renderTeacherHome();
+            case 'teacher-students': return renderTeacherStudents();
+            case 'teacher-materials': return renderTeacherMaterials();
+            case 'teacher-submissions': return renderTeacherSubmissions();
+            default:
+                return state.role === 'teacher'
+                    ? renderTeacherMaterials()
+                    : renderMaterialsPage();
         }
-    } catch (e) {
-        console.error('loadCurrentPage error:', e);
+    })();
+
+    const html = `
+        ${renderHeader()}
+        <main class="pb-12">${contentHtml}</main>
+    `;
+
+    if (target) {
+        target.innerHTML = html;
+    } else {
+        document.body.innerHTML = html;
+    }
+
+    // Запуск загрузчиков данных для текущей страницы
+    if (state.isAuthenticated) {
+        if (state.currentPage === 'materials') loadMaterials();
+        else if (state.currentPage === 'activity') loadActivity();
+        else if (state.currentPage === 'profile') loadProfile();
+        else if (state.currentPage === 'leaderboard') loadLeaderboard();
+        else if (state.currentPage === 'teacher') loadTeacherHomeStats();
+        else if (state.currentPage === 'teacher-students') loadJournal(state.teacherGroupFilter || '3-1');
+        else if (state.currentPage === 'teacher-materials') loadTeacherMaterials();
+        else if (state.currentPage === 'teacher-submissions') loadSubmissions();
+    }
+
+    bindForms();
+}
+
+function bindForms() {
+    const loginForm = document.getElementById('loginForm');
+    if (loginForm) {
+        loginForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('loginUsername')?.value.trim();
+            const password = document.getElementById('loginPassword')?.value;
+            const errEl = document.getElementById('loginError');
+            if (errEl) errEl.classList.add('hidden');
+
+            const res = await api('/api/auth/login', {
+                method: 'POST',
+                body: JSON.stringify({ username, password, role: state.loginRole })
+            });
+
+            if (!res.ok) {
+                if (errEl) {
+                    errEl.textContent = res.data?.message || 'Неверный логин или пароль';
+                    errEl.classList.remove('hidden');
+                }
+                return;
+            }
+
+            const user = res.data.user || res.data;
+            state.isAuthenticated = true;
+            state.role = user.role || state.loginRole;
+            state.currentUser = user.username || username;
+            state.userId = user.id || null;
+            state.userMeta = {
+                group: user.group || user.group_label || '3-1',
+                course: Number(user.course) || 3,
+                semester: Number(user.semester) || 1
+            };
+            state.baseExperience = Number(user.experience) || 0;
+            state.experience = state.baseExperience;
+            state.currentPage = state.role === 'teacher' ? 'teacher-materials' : 'materials';
+            render();
+        };
+    }
+
+    const registerForm = document.getElementById('registerForm');
+    if (registerForm) {
+        registerForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('registerUsername')?.value.trim();
+            const password = document.getElementById('registerPassword')?.value;
+            const confirmPassword = document.getElementById('registerConfirmPassword')?.value;
+            const course = document.getElementById('registerCourse')?.value;
+            const semester = document.getElementById('registerSemester')?.value;
+            const errEl = document.getElementById('registerError');
+            if (errEl) errEl.classList.add('hidden');
+
+            if (password !== confirmPassword) {
+                if (errEl) {
+                    errEl.textContent = 'Пароли не совпадают';
+                    errEl.classList.remove('hidden');
+                }
+                return;
+            }
+
+            const res = await api('/api/auth/register', {
+                method: 'POST',
+                body: JSON.stringify({
+                    username,
+                    password,
+                    course: Number(course),
+                    semester: Number(semester)
+                })
+            });
+
+            if (!res.ok) {
+                if (errEl) {
+                    errEl.textContent = res.data?.message || 'Ошибка регистрации';
+                    errEl.classList.remove('hidden');
+                }
+                return;
+            }
+
+            state.currentPage = 'login';
+            render();
+        };
+    }
+
+    const changePasswordForm = document.getElementById('changePasswordForm');
+    if (changePasswordForm) {
+        changePasswordForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const currentPassword = document.getElementById('currentPassword')?.value;
+            const newPassword = document.getElementById('newPassword')?.value;
+            const errEl = document.getElementById('changePassError');
+            const okEl = document.getElementById('changePassSuccess');
+            if (errEl) errEl.classList.add('hidden');
+            if (okEl) okEl.classList.add('hidden');
+
+            const res = await api('/api/profile/password', {
+                method: 'POST',
+                body: JSON.stringify({ currentPassword, newPassword })
+            });
+
+            if (!res.ok) {
+                if (errEl) {
+                    errEl.textContent = res.data?.message || 'Не удалось обновить пароль';
+                    errEl.classList.remove('hidden');
+                }
+            } else {
+                if (okEl) {
+                    okEl.textContent = 'Пароль успешно обновлён';
+                    okEl.classList.remove('hidden');
+                }
+                changePasswordForm.reset();
+            }
+        };
+    }
+
+    const teacherPasswordForm = document.getElementById('teacherPasswordForm');
+    if (teacherPasswordForm) {
+        teacherPasswordForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const currentPassword = document.getElementById('teacherCurrentPassword')?.value;
+            const newPassword = document.getElementById('teacherNewPassword')?.value;
+            const errEl = document.getElementById('teacherPassError');
+            const okEl = document.getElementById('teacherPassSuccess');
+            if (errEl) errEl.classList.add('hidden');
+            if (okEl) okEl.classList.add('hidden');
+
+            const res = await api('/api/teacher/password', {
+                method: 'POST',
+                body: JSON.stringify({ currentPassword, newPassword })
+            });
+
+            if (!res.ok) {
+                const res2 = await api('/api/profile/password', {
+                    method: 'POST',
+                    body: JSON.stringify({ currentPassword, newPassword })
+                });
+                if (!res2.ok) {
+                    if (errEl) {
+                        errEl.textContent = res2.data?.message || 'Не удалось обновить пароль';
+                        errEl.classList.remove('hidden');
+                    }
+                    return;
+                }
+            }
+
+            if (okEl) {
+                okEl.textContent = 'Пароль успешно обновлён';
+                okEl.classList.remove('hidden');
+            }
+            teacherPasswordForm.reset();
+        };
+    }
+
+    const addLectureForm = document.getElementById('addLectureForm');
+    if (addLectureForm) {
+        addLectureForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const groups = Array.from(document.querySelectorAll('.lec-group-cb:checked')).map(cb => cb.value);
+            const title = document.getElementById('lecTitle')?.value.trim();
+            const file_name = document.getElementById('lecFileName')?.value || null;
+            const content = document.getElementById('lecContent')?.value.trim();
+
+            const res = await api('/api/teacher/lectures', {
+                method: 'POST',
+                body: JSON.stringify({ groups, title, file_name, content })
+            });
+
+            if (!res.ok) {
+                alert(res.data?.message || 'Не удалось создать лекцию');
+                return;
+            }
+            closeAddLectureModal();
+            await loadTeacherMaterials();
+        };
+    }
+
+    const addActivityForm = document.getElementById('addActivityForm');
+    if (addActivityForm) {
+        addActivityForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const groups = Array.from(document.querySelectorAll('.act-group-cb:checked')).map(cb => cb.value);
+            const type = document.getElementById('actType')?.value;
+            const xp = Number(document.getElementById('actXp')?.value) || 10;
+            const title = document.getElementById('actTitle')?.value.trim();
+            const description = document.getElementById('actDesc')?.value.trim();
+            const correct_answer = document.getElementById('actCorrectAnswer')?.value.trim() || null;
+            const serverFileName = document.getElementById('actServerFileName')?.value || null;
+            const time_limit = document.getElementById('actTimeLimit')?.value ? Number(document.getElementById('actTimeLimit').value) : null;
+
+            const isQuiz = type === 'test' || type === 'quiz';
+            const questions = isQuiz ? _tempQuestions.map(q => ({
+                text: q.text,
+                question_type: q.question_type,
+                options: q.question_type === 'text' ? [] : q.options,
+                correct: q.question_type === 'text' ? null : q.correct,
+                correct_text: q.question_type === 'text' ? q.correct_text : null
+            })) : [];
+
+            const payload = {
+                groups,
+                type,
+                xp,
+                title,
+                description,
+                correct_answer,
+                file_name: _selectedFileName || serverFileName,
+                file_data: _selectedFileData,
+                time_limit: type === 'quiz' ? time_limit : null,
+                questions
+            };
+
+            const res = await api('/api/teacher/activities', {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            });
+
+            if (!res.ok) {
+                alert(res.data?.message || 'Не удалось создать активность');
+                return;
+            }
+
+            closeAddActivityModal();
+            await loadTeacherMaterials();
+        };
+    }
+
+    const editLectureForm = document.getElementById('editLectureForm');
+    if (editLectureForm) {
+        editLectureForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const id = editLectureForm.dataset.editId;
+            const course = Number(document.getElementById('editLecCourse')?.value);
+            const semester = Number(document.getElementById('editLecSemester')?.value);
+            const title = document.getElementById('editLecTitle')?.value.trim();
+            const file_name = document.getElementById('editLecFileName')?.value || null;
+            const content = document.getElementById('editLecContent')?.value.trim();
+
+            const res = await api(`/api/teacher/lectures/${id}`, {
+                method: 'PUT',
+                body: JSON.stringify({ course, semester, title, file_name, content })
+            });
+
+            if (!res.ok) {
+                const res2 = await api(`/api/teacher/lectures/${id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ course, semester, title, file_name, content })
+                });
+                if (!res2.ok) {
+                    alert(res2.data?.message || 'Не удалось сохранить лекцию');
+                    return;
+                }
+            }
+
+            document.getElementById('editLectureModal')?.remove();
+            await loadTeacherMaterials();
+        };
+    }
+
+    const editActivityForm = document.getElementById('editActivityForm');
+    if (editActivityForm) {
+        editActivityForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const id = editActivityForm.dataset.editId;
+            const course = Number(document.getElementById('editActCourse')?.value);
+            const semester = Number(document.getElementById('editActSemester')?.value);
+            const groups = Array.from(document.querySelectorAll('.edit-act-group-cb:checked')).map(cb => cb.value);
+            const type = document.getElementById('editActType')?.value;
+            const xp = Number(document.getElementById('editActXp')?.value) || 10;
+            const title = document.getElementById('editActTitle')?.value.trim();
+            const description = document.getElementById('editActDesc')?.value.trim();
+            const correct_answer = document.getElementById('editActCorrectAnswer')?.value.trim() || null;
+            const serverFileName = document.getElementById('editActServerFileName')?.value || null;
+            const time_limit = document.getElementById('editActTimeLimit')?.value ? Number(document.getElementById('editActTimeLimit').value) : null;
+
+            const isQuiz = type === 'test' || type === 'quiz';
+            const questions = isQuiz ? _editTempQuestions.map(q => ({
+                text: q.text,
+                question_type: q.question_type,
+                options: q.question_type === 'text' ? [] : q.options,
+                correct: q.question_type === 'text' ? null : q.correct,
+                correct_text: q.question_type === 'text' ? q.correct_text : null
+            })) : [];
+
+            const payload = {
+                course,
+                semester,
+                groups,
+                type,
+                xp,
+                title,
+                description,
+                correct_answer,
+                file_name: _editActFileName || serverFileName,
+                file_data: _editActFileData,
+                time_limit: type === 'quiz' ? time_limit : null,
+                questions
+            };
+
+            const res = await api(`/api/teacher/activities/${id}`, {
+                method: 'PUT',
+                body: JSON.stringify(payload)
+            });
+
+            if (!res.ok) {
+                const res2 = await api(`/api/teacher/activities/${id}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify(payload)
+                });
+                if (!res2.ok) {
+                    alert(res2.data?.message || 'Не удалось сохранить активность');
+                    return;
+                }
+            }
+
+            document.getElementById('editActivityModal')?.remove();
+            await loadTeacherMaterials();
+        };
     }
 }
 
-async function navigate(page, params = {}) {
-    state.currentPage = page;
-    if (params && params.id !== undefined) {
-        state.activityId = Number(params.id);
-    }
-    render();
-    await loadCurrentPage();
-}
-
-async function logout() {
-    try {
-        await api('/api/logout', { method: 'POST' });
-    } catch (e) {}
-
+function logout() {
     state.isAuthenticated = false;
     state.role = null;
     state.currentUser = null;
     state.userId = null;
     state.userMeta = null;
+    state.baseExperience = 0;
     state.experience = 0;
-    state.activityId = null;
     state.currentPage = 'login';
+    api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     render();
 }
 
-// ============ ФОРМЫ ============
-async function handleLoginSubmit(form) {
-    const username = form.querySelector('#loginUsername')?.value || '';
-    const password = form.querySelector('#loginPassword')?.value || '';
-    const role = state.loginRole;
-
-    const errEl = form.querySelector('#loginError');
-    if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
-
-    const res = await api('/api/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password, role })
-    });
-
-    if (!res.ok) {
-        if (errEl) {
-            errEl.textContent = res.data?.message || 'Ошибка входа';
-            errEl.classList.remove('hidden');
+async function checkAuth() {
+    try {
+        const { ok, data } = await api('/api/auth/me');
+        if (ok && (data.user || data.username || data.id)) {
+            const user = data.user || data;
+            state.isAuthenticated = true;
+            state.role = user.role || 'student';
+            state.currentUser = user.username || null;
+            state.userId = user.id || null;
+            state.userMeta = {
+                group: user.group || user.group_label || '3-1',
+                course: Number(user.course) || 3,
+                semester: Number(user.semester) || 1
+            };
+            state.baseExperience = Number(user.experience) || 0;
+            state.experience = state.baseExperience;
+            state.currentPage = state.role === 'teacher' ? 'teacher-materials' : 'materials';
         }
-        return;
-    }
-
-    state.isAuthenticated = true;
-    state.role = res.data.role;
-    state.userId = res.data.userId;
-    state.currentUser = res.data.username;
-
-    if (res.data.role === 'student') {
-        state.userMeta = {
-            course: res.data.course,
-            semester: res.data.semester,
-            group: res.data.group
-        };
-        state.experience = 0;
-        state.currentPage = 'materials';
-    } else {
-        state.currentPage = 'teacher-materials';
-    }
-
-    render();
-    await loadCurrentPage();
+    } catch (e) {}
 }
-
-async function handleRegisterSubmit(form) {
-    const username = form.querySelector('#registerUsername')?.value.trim() || '';
-    const password = form.querySelector('#registerPassword')?.value || '';
-    const confirm = form.querySelector('#registerConfirmPassword')?.value || '';
-    const course = form.querySelector('#registerCourse')?.value;
-    const semester = form.querySelector('#registerSemester')?.value;
-
-    const errEl = form.querySelector('#registerError');
-    if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
-
-    if (password !== confirm) {
-        if (errEl) {
-            errEl.textContent = 'Пароли не совпадают';
-            errEl.classList.remove('hidden');
-        }
-        return;
-    }
-
-    const res = await api('/api/register', {
-        method: 'POST',
-        body: JSON.stringify({ username, password, course, semester })
-    });
-
-    if (!res.ok) {
-        if (errEl) {
-            errEl.textContent = res.data?.message || 'Ошибка регистрации';
-            errEl.classList.remove('hidden');
-        }
-        return;
-    }
-
-    // Авто-вход после регистрации
-    const loginRes = await api('/api/login', {
-        method: 'POST',
-        body: JSON.stringify({ username, password, role: 'student' })
-    });
-
-    if (loginRes.ok) {
-        state.isAuthenticated = true;
-        state.role = 'student';
-        state.userId = loginRes.data.userId;
-        state.currentUser = loginRes.data.username;
-        state.userMeta = {
-            course: loginRes.data.course,
-            semester: loginRes.data.semester,
-            group: loginRes.data.group
-        };
-        state.currentPage = 'materials';
-        render();
-        await loadCurrentPage();
-    } else {
-        state.currentPage = 'login';
-        render();
-    }
-}
-
-async function handleChangePasswordSubmit(form) {
-    const currentPassword = form.querySelector('#currentPassword')?.value || '';
-    const newPassword = form.querySelector('#newPassword')?.value || '';
-
-    const errEl = form.querySelector('#changePassError');
-    const okEl = form.querySelector('#changePassSuccess');
-    if (errEl) errEl.classList.add('hidden');
-    if (okEl) okEl.classList.add('hidden');
-
-    const res = await api('/api/profile/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ currentPassword, newPassword })
-    });
-
-    if (!res.ok) {
-        if (errEl) {
-            errEl.textContent = res.data?.message || 'Ошибка';
-            errEl.classList.remove('hidden');
-        }
-        return;
-    }
-
-    if (okEl) {
-        okEl.textContent = 'Пароль обновлён';
-        okEl.classList.remove('hidden');
-    }
-    form.reset();
-}
-
-async function handleTeacherPasswordSubmit(form) {
-    const currentPassword = form.querySelector('#teacherCurrentPassword')?.value || '';
-    const newPassword = form.querySelector('#teacherNewPassword')?.value || '';
-
-    const errEl = form.querySelector('#teacherPassError');
-    const okEl = form.querySelector('#teacherPassSuccess');
-    if (errEl) errEl.classList.add('hidden');
-    if (okEl) okEl.classList.add('hidden');
-
-    const res = await api('/api/teacher/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ currentPassword, newPassword })
-    });
-
-    if (!res.ok) {
-        if (errEl) {
-            errEl.textContent = res.data?.message || 'Ошибка';
-            errEl.classList.remove('hidden');
-        }
-        return;
-    }
-
-    if (okEl) {
-        okEl.textContent = 'Пароль обновлён';
-        okEl.classList.remove('hidden');
-    }
-    form.reset();
-}
-
-async function handleAddLectureSubmit(form) {
-    const groups = Array.from(form.querySelectorAll('.lec-group-cb:checked')).map(cb => cb.value);
-    const title = form.querySelector('#lecTitle')?.value.trim() || '';
-    const content = form.querySelector('#lecContent')?.value || '';
-    const fileName = form.querySelector('#lecFileName')?.value || '';
-
-    if (!groups.length) {
-        alert('Выберите хотя бы одну группу');
-        return;
-    }
-
-    const res = await api('/api/teacher/lectures', {
-        method: 'POST',
-        body: JSON.stringify({ groups, title, content, fileName: fileName || null })
-    });
-
-    if (!res.ok) {
-        alert(res.data?.message || 'Ошибка');
-        return;
-    }
-
-    closeAddLectureModal();
-    await loadTeacherMaterials();
-}
-
-async function handleEditLectureSubmit(form) {
-    const id = Number(form.dataset.editId);
-    const course = Number(form.querySelector('#editLecCourse')?.value);
-    const semester = Number(form.querySelector('#editLecSemester')?.value);
-    const title = form.querySelector('#editLecTitle')?.value.trim() || '';
-    const content = form.querySelector('#editLecContent')?.value || '';
-    const fileName = form.querySelector('#editLecFileName')?.value || '';
-
-    const res = await api(`/api/teacher/lectures/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ course, semester, title, content, fileName: fileName || null })
-    });
-
-    if (!res.ok) {
-        alert(res.data?.message || 'Ошибка');
-        return;
-    }
-
-    document.getElementById('editLectureModal')?.remove();
-    await loadTeacherMaterials();
-}
-
-async function handleAddActivitySubmit(form) {
-    const groups = Array.from(form.querySelectorAll('.act-group-cb:checked')).map(cb => cb.value);
-    const type = form.querySelector('#actType')?.value;
-    const xp = Number(form.querySelector('#actXp')?.value) || 10;
-    const title = form.querySelector('#actTitle')?.value.trim() || '';
-    const description = form.querySelector('#actDesc')?.value || '';
-    const correct_answer = form.querySelector('#actCorrectAnswer')?.value || '';
-    const serverFileName = form.querySelector('#actServerFileName')?.value || '';
-    const time_limit = form.querySelector('#actTimeLimit')?.value;
-
-    if (!groups.length) {
-        alert('Выберите хотя бы одну группу');
-        return;
-    }
-
-    const isQuiz = type === 'test' || type === 'quiz';
-
-    const payload = {
-        groups, type, xp, title, description,
-        correct_answer: type === 'custom' ? (correct_answer || null) : null,
-        serverFileName: serverFileName || null,
-        time_limit: time_limit ? Number(time_limit) : null,
-        questions: isQuiz ? _tempQuestions : []
-    };
-
-    if (_selectedFileData) {
-        payload.fileData = _selectedFileData;
-        payload.fileName = _selectedFileName;
-        payload.fileType = _selectedFileType;
-    }
-
-    const res = await api('/api/teacher/activities', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-    });
-
-    if (!res.ok) {
-        alert(res.data?.message || 'Ошибка');
-        return;
-    }
-
-    closeAddActivityModal();
-    await loadTeacherMaterials();
-}
-
-async function handleEditActivitySubmit(form) {
-    const id = Number(form.dataset.editId);
-    const course = Number(form.querySelector('#editActCourse')?.value);
-    const semester = Number(form.querySelector('#editActSemester')?.value);
-    const type = form.querySelector('#editActType')?.value;
-    const xp = Number(form.querySelector('#editActXp')?.value) || 10;
-    const title = form.querySelector('#editActTitle')?.value.trim() || '';
-    const description = form.querySelector('#editActDesc')?.value || '';
-    const correct_answer = form.querySelector('#editActCorrectAnswer')?.value || '';
-    const serverFileName = form.querySelector('#editActServerFileName')?.value || '';
-    const time_limit = form.querySelector('#editActTimeLimit')?.value;
-
-    const isQuiz = type === 'test' || type === 'quiz';
-
-    const payload = {
-        course, semester, type, xp, title, description,
-        correct_answer: type === 'custom' ? (correct_answer || null) : null,
-        serverFileName: serverFileName || null,
-        time_limit: time_limit ? Number(time_limit) : null,
-        questions: isQuiz ? _editTempQuestions : []
-    };
-
-    if (_editActFileData) {
-        payload.fileData = _editActFileData;
-        payload.fileName = _editActFileName;
-        payload.fileType = _editActFileType;
-    }
-
-    const res = await api(`/api/teacher/activities/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(payload)
-    });
-
-    if (!res.ok) {
-        alert(res.data?.message || 'Ошибка');
-        return;
-    }
-
-    document.getElementById('editActivityModal')?.remove();
-    await loadTeacherMaterials();
-}
-
-// ============ ДЕЛЕГИРОВАНИЕ SUBMIT ============
-document.addEventListener('submit', async (e) => {
-    const id = e.target.id;
-    if (!id) return;
-
-    const handlers = {
-        loginForm: handleLoginSubmit,
-        registerForm: handleRegisterSubmit,
-        changePasswordForm: handleChangePasswordSubmit,
-        teacherPasswordForm: handleTeacherPasswordSubmit,
-        addLectureForm: handleAddLectureSubmit,
-        editLectureForm: handleEditLectureSubmit,
-        addActivityForm: handleAddActivitySubmit,
-        editActivityForm: handleEditActivitySubmit
-    };
-
-    if (handlers[id]) {
-        e.preventDefault();
-        try {
-            await handlers[id](e.target);
-        } catch (err) {
-            console.error('submit handler error:', id, err);
-            alert('Ошибка: ' + (err.message || 'неизвестная'));
-        }
-    }
-});
 
 // ============ ИНИЦИАЛИЗАЦИЯ ============
-async function init() {
-    // Пробуем студента
-    try {
-        const studentRes = await api('/api/profile');
-        if (studentRes.ok && studentRes.data && studentRes.data.id) {
-            state.isAuthenticated = true;
-            state.role = 'student';
-            state.userId = studentRes.data.id;
-            state.currentUser = studentRes.data.username;
-            state.userMeta = {
-                course: studentRes.data.course,
-                semester: studentRes.data.semester,
-                group: studentRes.data.group_label
-            };
-            state.experience = Number(studentRes.data.experience) || 0;
-            state.currentPage = 'materials';
-            render();
-            await loadCurrentPage();
-            return;
-        }
-    } catch (e) {}
-
-    // Пробуем преподавателя
-    try {
-        const teacherRes = await api('/api/teacher/profile');
-        if (teacherRes.ok && teacherRes.data && teacherRes.data.id) {
-            state.isAuthenticated = true;
-            state.role = 'teacher';
-            state.userId = teacherRes.data.id;
-            state.currentUser = teacherRes.data.username;
-            state.currentPage = 'teacher-materials';
-            render();
-            await loadCurrentPage();
-            return;
-        }
-    } catch (e) {}
-
-    // Не авторизован
-    state.isAuthenticated = false;
-    state.currentPage = 'login';
+async function initApp() {
+    injectCustomStyles();
+    await checkAuth();
     render();
 }
 
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', initApp);
 } else {
-    init();
+    initApp();
 }
