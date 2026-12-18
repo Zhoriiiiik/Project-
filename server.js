@@ -871,7 +871,7 @@ app.delete('/api/teacher/journal/:id', requireTeacher, async (req, res) => {
     res.json({ message: 'OK' });
 });
 
-// Журнал для студента (в его профиле)
+// Журнал для студента (в его профиле) — ИСПРАВЛЕНО: учитываем XP активностей
 app.get('/api/profile/journal', requireStudent, async (req, res) => {
     const { rows: entries } = await db.execute({
         sql: `SELECT id, points, type, comment, lesson_date, created_at
@@ -881,16 +881,31 @@ app.get('/api/profile/journal', requireStudent, async (req, res) => {
         args: [req.userId]
     });
 
-    const total = entries.reduce(
+    const { rows: comps } = await db.execute({
+        sql: 'SELECT COALESCE(SUM(earned_xp), 0) AS xp FROM completions WHERE student_id = ?',
+        args: [req.userId]
+    });
+
+    const journalTotal = entries.reduce(
         (sum, e) => sum + Number(e.points || 0),
         0
     );
-    const grade = total > 0 ? Math.min(10, Math.round(total / 10)) : 0;
+    const activityTotal = Number(comps[0]?.xp || 0);
+    const total_points = journalTotal + activityTotal;
+    const grade = total_points > 0
+        ? Math.min(10, Math.round(total_points / 10))
+        : 0;
 
-    res.json({ total_points: total, grade, entries });
+    res.json({
+        total_points,
+        grade,
+        entries,
+        journal_total: journalTotal,
+        activity_total: activityTotal
+    });
 });
 
-// Активность студента: журнал + все решённые задачи (для преподавателя)
+// Активность студента: журнал + все решённые задачи (для преподавателя) — ИСПРАВЛЕНО: учитываем XP активностей
 app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
     if (!id) return res.status(400).json({ message: 'Неверный ID' });
@@ -911,12 +926,6 @@ app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) =
         args: [id]
     });
 
-    const total_points = entries.reduce(
-        (sum, e) => sum + Number(e.points || 0),
-        0
-    );
-    const grade = total_points > 0 ? Math.min(10, Math.round(total_points / 10)) : 0;
-
     const { rows: compRows } = await db.execute({
         sql: `
             SELECT c.activity_id, c.completed_at, c.earned_xp, c.checked,
@@ -928,6 +937,17 @@ app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) =
         `,
         args: [id]
     });
+
+    const journalTotal = entries.reduce(
+        (sum, e) => sum + Number(e.points || 0),
+        0
+    );
+    const activityTotal = compRows.reduce(
+        (sum, c) => sum + Number(c.earned_xp || 0),
+        0
+    );
+    const total_points = journalTotal + activityTotal;
+    const grade = total_points > 0 ? Math.min(10, Math.round(total_points / 10)) : 0;
 
     const completions = [];
     for (const c of compRows) {
@@ -950,7 +970,13 @@ app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) =
 
     res.json({
         student,
-        journal: { total_points, grade, entries },
+        journal: {
+            total_points,
+            grade,
+            entries,
+            journal_total: journalTotal,
+            activity_total: activityTotal
+        },
         completions
     });
 });
@@ -1841,6 +1867,45 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     }
 
     res.json({ message: 'OK' });
+});
+
+// НОВЫЙ ЭНДПОИНТ: просмотр активности преподавателем (с правильными ответами)
+app.get('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ message: 'Неверный ID' });
+
+    const { rows } = await db.execute({
+        sql: 'SELECT * FROM activities WHERE id = ?',
+        args: [id]
+    });
+    if (!rows[0]) return res.status(404).json({ message: 'Не найдено' });
+
+    const act = rows[0];
+    let questions = [];
+
+    if (act.type === 'test' || act.type === 'quiz') {
+        const { rows: qRows } = await db.execute({
+            sql: `
+                SELECT id, question_text, options_json,
+                       correct_option, question_type, correct_text
+                FROM activity_questions
+                WHERE activity_id = ?
+                ORDER BY id ASC
+            `,
+            args: [id]
+        });
+
+        questions = qRows.map(q => ({
+            id: q.id,
+            question_text: q.question_text,
+            options: JSON.parse(q.options_json || '[]'),
+            correct_option: q.correct_option,
+            question_type: q.question_type || 'choice',
+            correct_text: q.correct_text || ''
+        }));
+    }
+
+    res.json({ ...act, questions });
 });
 
 app.patch(
