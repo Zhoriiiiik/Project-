@@ -31,6 +31,7 @@ let _submissions = [];
 let _tempQuestions = [];
 let _editTempQuestions = [];
 
+// Файлы активностей
 let _selectedFileData = null;
 let _selectedFileName = null;
 let _selectedFileType = null;
@@ -38,6 +39,15 @@ let _selectedFileType = null;
 let _editActFileData = null;
 let _editActFileName = null;
 let _editActFileType = null;
+
+// Файлы лекций (с ПК)
+let _selectedLecFileData = null;
+let _selectedLecFileName = null;
+let _selectedLecFileType = null;
+
+let _editLecFileData = null;
+let _editLecFileName = null;
+let _editLecFileType = null;
 
 let quizTimerInterval = null;
 let quizTimeLeft = 0;
@@ -125,10 +135,24 @@ function getFileIcon(fileName) {
     if (['pdf'].includes(ext)) return { icon: 'fa-file-pdf', color: 'text-blush-500', bg: 'bg-blush-50' };
     if (['doc', 'docx'].includes(ext)) return { icon: 'fa-file-word', color: 'text-lav-500', bg: 'bg-lav-50' };
     if (['xls', 'xlsx'].includes(ext)) return { icon: 'fa-file-excel', color: 'text-lav-600', bg: 'bg-lav-50' };
-    if (['zip', 'rar', '7z', 'tar'].includes(ext)) return { icon: 'fa-file-archive', color: 'text-sand-500', bg: 'bg-sand-100' };
-    if (['py', 'js', 'ts'].includes(ext)) return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
-    if (['html', 'css', 'json'].includes(ext)) return { icon: 'fa-file-code', color: 'text-peach-600', bg: 'bg-peach-50' };
+    if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) return { icon: 'fa-file-archive', color: 'text-sand-500', bg: 'bg-sand-100' };
+    if (['py', 'js', 'ts', 'c', 'cpp', 'java'].includes(ext)) return { icon: 'fa-file-code', color: 'text-lav-600', bg: 'bg-lav-50' };
+    if (['html', 'css', 'json', 'xml'].includes(ext)) return { icon: 'fa-file-code', color: 'text-peach-600', bg: 'bg-peach-50' };
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) return { icon: 'fa-file-image', color: 'text-blush-500', bg: 'bg-blush-50' };
+    if (['ppt', 'pptx'].includes(ext)) return { icon: 'fa-file-powerpoint', color: 'text-peach-600', bg: 'bg-peach-50' };
+    if (['txt', 'md', 'csv'].includes(ext)) return { icon: 'fa-file-lines', color: 'text-mute', bg: 'bg-sand-100' };
     return { icon: 'fa-file', color: 'text-mute', bg: 'bg-sand-100' };
+}
+
+function isImageFile(fileName) {
+    if (!fileName) return false;
+    const ext = String(fileName).split('.').pop().toLowerCase();
+    return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext);
+}
+
+function isPdfFile(fileName) {
+    if (!fileName) return false;
+    return String(fileName).toLowerCase().endsWith('.pdf');
 }
 
 const TYPE_CONFIG = {
@@ -167,165 +191,30 @@ function injectCustomStyles() {
     const style = document.createElement('style');
     style.id = 'journalFixStyles';
     style.textContent = `
-        .journal-wrap {
-            overflow-x: auto;
-            width: 100%;
-            padding: 8px 0;
-        }
-        .journal-table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 14px;
-            background: #fff;
-        }
-        .journal-table th, .journal-table td {
-            border: 1px solid #e5e7eb;
-            padding: 8px 10px;
-            text-align: center;
-            vertical-align: middle;
-        }
-        .journal-head-top th {
-            background: #f9fafb;
-        }
-        .journal-month-th {
-            background: #fdf2f8 !important;
-            color: #1f2937 !important;
-            font-weight: 700 !important;
-            padding: 8px 6px !important;
-            border-color: #fbcfe8 !important;
-            white-space: nowrap;
-        }
-        .journal-date-th {
-            background: #fce7f3 !important;
-            color: #be185d !important;
-            font-weight: 600 !important;
-            min-width: 52px;
-            padding: 6px 4px !important;
-            border-color: #fbcfe8 !important;
-            white-space: nowrap;
-        }
-        .journal-del-date {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            margin-left: 4px;
-            background: transparent;
-            border: none;
-            color: #e11d48;
-            font-weight: 800;
-            cursor: pointer;
-            padding: 0 2px;
-            font-size: 13px;
-            line-height: 1;
-            border-radius: 4px;
-        }
-        .journal-del-date:hover {
-            background: #ffe4e6;
-        }
-        .journal-col-num {
-            width: 40px;
-            font-weight: 700;
-            color: #6b7280;
-            background: #f9fafb;
-        }
-        .journal-col-name {
-            min-width: 190px;
-            text-align: left !important;
-            font-weight: 600;
-            padding-left: 12px !important;
-            background: #f9fafb;
-        }
-        .journal-student-btn {
-            background: transparent;
-            border: none;
-            color: #1f2937;
-            font-weight: 600;
-            cursor: pointer;
-            text-align: left;
-            padding: 0;
-            text-decoration: underline dotted;
-        }
-        .journal-student-btn:hover {
-            color: #db2777;
-        }
-        .journal-cell {
-            cursor: pointer;
-            min-width: 52px;
-            height: 42px;
-            transition: background .15s;
-            background: #fff;
-        }
-        .journal-cell:hover {
-            background: #fdf2f8;
-        }
-        .journal-cell.has-mark {
-            background: #f0fdf4;
-        }
-        .journal-cell.absent {
-            background: #fef2f2;
-        }
-        .journal-mark {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 26px;
-            height: 26px;
-            border-radius: 6px;
-            background: #d1fae5;
-            color: #065f46;
-            font-weight: 800;
-            font-size: 13px;
-            padding: 0 4px;
-        }
-        .journal-mark-absent {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            min-width: 26px;
-            height: 26px;
-            border-radius: 6px;
-            background: #fee2e2;
-            color: #b91c1c;
-            font-weight: 800;
-            font-size: 13px;
-        }
-        .journal-mark-empty {
-            color: #d1d5db;
-            font-weight: 700;
-        }
-        .submission-card {
-            background: #fff;
-            border-radius: 16px;
-            border: 1px solid var(--line, #e5e7eb);
-            overflow: hidden;
-            margin-bottom: 16px;
-            box-shadow: 0 2px 8px rgba(0,0,0,.03);
-        }
-        .submission-card-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            padding: 14px 18px;
-            border-bottom: 1px solid var(--line, #e5e7eb);
-            flex-wrap: wrap;
-        }
-        .submission-card-body {
-            padding: 16px 18px;
-        }
-        .submission-photo {
-            width: 96px;
-            height: 96px;
-            object-fit: cover;
-            border-radius: 10px;
-            border: 1px solid #e5e7eb;
-            cursor: pointer;
-            transition: transform .15s;
-            background: #f9fafb;
-        }
-        .submission-photo:hover {
-            transform: scale(1.03);
-        }
+        .journal-wrap { overflow-x: auto; width: 100%; padding: 8px 0; }
+        .journal-table { width: 100%; border-collapse: collapse; font-size: 14px; background: #fff; }
+        .journal-table th, .journal-table td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: center; vertical-align: middle; }
+        .journal-head-top th { background: #f9fafb; }
+        .journal-month-th { background: #fdf2f8 !important; color: #1f2937 !important; font-weight: 700 !important; padding: 8px 6px !important; border-color: #fbcfe8 !important; white-space: nowrap; }
+        .journal-date-th { background: #fce7f3 !important; color: #be185d !important; font-weight: 600 !important; min-width: 52px; padding: 6px 4px !important; border-color: #fbcfe8 !important; white-space: nowrap; }
+        .journal-del-date { display: inline-flex; align-items: center; justify-content: center; margin-left: 4px; background: transparent; border: none; color: #e11d48; font-weight: 800; cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; border-radius: 4px; }
+        .journal-del-date:hover { background: #ffe4e6; }
+        .journal-col-num { width: 40px; font-weight: 700; color: #6b7280; background: #f9fafb; }
+        .journal-col-name { min-width: 190px; text-align: left !important; font-weight: 600; padding-left: 12px !important; background: #f9fafb; }
+        .journal-student-btn { background: transparent; border: none; color: #1f2937; font-weight: 600; cursor: pointer; text-align: left; padding: 0; text-decoration: underline dotted; }
+        .journal-student-btn:hover { color: #db2777; }
+        .journal-cell { cursor: pointer; min-width: 52px; height: 42px; transition: background .15s; background: #fff; }
+        .journal-cell:hover { background: #fdf2f8; }
+        .journal-cell.has-mark { background: #f0fdf4; }
+        .journal-cell.absent { background: #fef2f2; }
+        .journal-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; border-radius: 6px; background: #d1fae5; color: #065f46; font-weight: 800; font-size: 13px; padding: 0 4px; }
+        .journal-mark-absent { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; border-radius: 6px; background: #fee2e2; color: #b91c1c; font-weight: 800; font-size: 13px; }
+        .journal-mark-empty { color: #d1d5db; font-weight: 700; }
+        .submission-card { background: #fff; border-radius: 16px; border: 1px solid var(--line, #e5e7eb); overflow: hidden; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.03); }
+        .submission-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line, #e5e7eb); flex-wrap: wrap; }
+        .submission-card-body { padding: 16px 18px; }
+        .submission-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; border: 1px solid #e5e7eb; cursor: pointer; transition: transform .15s; background: #f9fafb; }
+        .submission-photo:hover { transform: scale(1.03); }
     `;
     document.head.appendChild(style);
 }
@@ -710,7 +599,6 @@ async function loadProfile() {
                 semester: Number(data.semester || (state.userMeta && state.userMeta.semester) || 1)
             };
         }
-        const meta = state.userMeta || {};
         const progress = Math.min(100, (state.experience / 500) * 100);
         const xpValEl = document.getElementById('profileXPValue');
         const xpBarEl = document.getElementById('profileXPBar');
@@ -736,7 +624,6 @@ async function loadStudentJournal() {
     const journalPoints = Number(total_points) || 0;
     const baseXP = Number(state.baseExperience) || 0;
 
-    // Связываем опыт, баллы и оценку
     const linkedXP = calcLinkedXP(baseXP, journalPoints);
     const effectivePoints = calcEffectivePoints(journalPoints, baseXP);
     const effectiveGrade = Math.max(Number(grade) || 2, calcGradeByPoints(effectivePoints));
@@ -744,7 +631,6 @@ async function loadStudentJournal() {
     state.experience = linkedXP;
     const progress = Math.min(100, (linkedXP / 500) * 100);
 
-    // Обновляем блок опыта в профиле
     const xpValEl = document.getElementById('profileXPValue');
     const xpBarEl = document.getElementById('profileXPBar');
     const xpTextEl = document.getElementById('profileXPText');
@@ -892,7 +778,9 @@ async function loadMaterials() {
                 const fIcon = l.file_name
                     ? getFileIcon(l.file_name)
                     : { icon: 'fa-file-alt', color: 'text-lav-600', bg: 'bg-lav-50' };
-                const label = hasFile ? 'PDF' : 'Текст';
+                const extLabel = l.file_name
+                    ? String(l.file_name).split('.').pop().toUpperCase()
+                    : 'Текст';
 
                 return `
                     <button onclick="openLecture(${l.id})"
@@ -902,7 +790,7 @@ async function loadMaterials() {
                             <div class="tile-icon" style="background:var(--lav-100); color:var(--lav-500);">
                                 <i class="fas ${fIcon.icon}"></i>
                             </div>
-                            <span class="badge badge-lav">${label}</span>
+                            <span class="badge badge-lav">${hasFile ? extLabel : 'Текст'}</span>
                         </div>
                         <div class="z-10 relative">
                             <h3 class="font-bold text-ink text-sm line-clamp-2 leading-snug" style="margin:0;">
@@ -927,20 +815,24 @@ async function openLecture(id) {
     }
     if (data.file_name) {
         const fileUrl = `/lectures/${encodeURIComponent(data.file_name)}`;
-        showLectureModal(data.title, fileUrl, null, data.file_name);
+        showLectureModal(data.title, fileUrl, data.content || '', data.file_name);
     } else {
         showLectureModal(data.title, null, data.content || 'Без текста', null);
     }
 }
 
-function showLectureModal(title, pdfUrl, textContent, fileName) {
+function showLectureModal(title, fileUrl, textContent, fileName) {
     closeLectureModal();
 
     const modal = document.createElement('div');
     modal.id = 'lectureModal';
 
-    const bodyHtml = pdfUrl
-        ? `
+    const isPdf = isPdfFile(fileName);
+    const isImg = isImageFile(fileName);
+
+    let bodyHtml = '';
+    if (fileUrl && isPdf) {
+        bodyHtml = `
             <div id="pdfContainer"
                  class="modal-body flex flex-col items-center gap-6 relative"
                  style="background:var(--cream-100);">
@@ -951,16 +843,44 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
                         Загрузка лекции...
                     </div>
                 </div>
-            </div>`
-        : `<div class="modal-body"><p class="text-ink whitespace-pre-wrap leading-relaxed text-lg" style="margin:0;">${escapeHtml(textContent)}</p></div>`;
+            </div>`;
+    } else if (fileUrl && isImg) {
+        bodyHtml = `
+            <div class="modal-body flex flex-col items-center gap-4" style="background:var(--cream-100);">
+                <img src="${fileUrl}" class="max-w-full rounded-xl shadow-md bg-white" alt="${escapeHtml(fileName)}" />
+                ${textContent ? `<p class="text-ink whitespace-pre-wrap leading-relaxed text-base" style="margin:0;">${escapeHtml(textContent)}</p>` : ''}
+            </div>`;
+    } else if (fileUrl) {
+        const fIcon = getFileIcon(fileName) || { icon: 'fa-file', color: 'text-mute' };
+        bodyHtml = `
+            <div class="modal-body space-y-4" style="background:var(--cream-100);">
+                <div class="card p-5 flex items-center justify-between gap-4 flex-wrap">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0" style="background:var(--lav-50); color:var(--lav-500);">
+                            <i class="fas ${fIcon.icon}"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="font-bold text-ink truncate">${escapeHtml(fileName)}</div>
+                            <div class="text-xs text-mute">Файл лекции</div>
+                        </div>
+                    </div>
+                    <a href="${fileUrl}" download="${escapeHtml(fileName || 'lecture')}" class="btn btn-secondary btn-sm shrink-0">
+                        <i class="fas fa-download"></i> Скачать
+                    </a>
+                </div>
+                ${textContent ? `<div class="card p-5"><p class="text-ink whitespace-pre-wrap leading-relaxed" style="margin:0;">${escapeHtml(textContent)}</p></div>` : ''}
+            </div>`;
+    } else {
+        bodyHtml = `<div class="modal-body"><p class="text-ink whitespace-pre-wrap leading-relaxed text-lg" style="margin:0;">${escapeHtml(textContent || 'Без текста')}</p></div>`;
+    }
 
-    const actionsHtml = pdfUrl
+    const actionsHtml = fileUrl
         ? `
-            <a href="${pdfUrl}" download="${escapeHtml(fileName || 'lecture.pdf')}"
+            <a href="${fileUrl}" download="${escapeHtml(fileName || 'lecture')}"
                class="btn btn-secondary btn-sm">
                 <i class="fas fa-download"></i> Скачать
             </a>
-            <a href="${pdfUrl}" target="_blank" rel="noopener"
+            <a href="${fileUrl}" target="_blank" rel="noopener"
                class="btn btn-secondary btn-sm">
                 <i class="fas fa-external-link-alt"></i> Открыть
             </a>` : '';
@@ -985,7 +905,7 @@ function showLectureModal(title, pdfUrl, textContent, fileName) {
     `;
 
     document.body.appendChild(modal);
-    if (pdfUrl) renderPdfInModal(pdfUrl);
+    if (fileUrl && isPdf) renderPdfInModal(fileUrl);
 }
 
 async function renderPdfInModal(url) {
@@ -1778,7 +1698,6 @@ function renderJournalTable(group) {
         String(a.username || '').localeCompare(String(b.username || ''), 'ru', { sensitivity: 'base' })
     );
 
-    // Группируем даты по месяцам
     const monthGroups = [];
     for (const dateStr of lessons) {
         const [y, m] = dateStr.split('-').map(Number);
@@ -1852,7 +1771,7 @@ function renderJournalTable(group) {
                 const safeUsername = escapeHtml(s.username).replace(/'/g, "\\'");
                 const entryId = entry ? Number(entry.id) : '';
                 return `
-                    <td class="${cls}" title="${titleText}"
+                    <td class="${cls}" title="${titleText}" data-student-id="${s.id}" data-lesson-date="${d}"
                         onclick="openMarkModal(${s.id}, '${safeUsername}', '${d}', ${entryId || 'null'})">
                         ${content}
                     </td>`;
@@ -1930,7 +1849,7 @@ function renderJournalTable(group) {
     `;
 }
 
-// ---- Выставление отметки в ячейку ----
+// ---- Выставление отметки в ячейку (с мгновенным откликом) ----
 function openMarkModal(studentId, studentName, lessonDate, entryId) {
     document.getElementById('markModal')?.remove();
 
@@ -2019,6 +1938,21 @@ function setMarkInput(val) {
     if (inp) inp.value = val;
 }
 
+function optimisticJournalCell(studentId, lessonDate, points, isAbsent) {
+    const cell = document.querySelector(`td.journal-cell[data-student-id="${studentId}"][data-lesson-date="${lessonDate}"]`);
+    if (!cell) return;
+    cell.classList.remove('has-mark', 'absent');
+    if (isAbsent) {
+        cell.innerHTML = '<span class="journal-mark-absent">н</span>';
+        cell.classList.add('has-mark', 'absent');
+    } else if (points !== null) {
+        cell.innerHTML = `<span class="journal-mark">${points}</span>`;
+        cell.classList.add('has-mark');
+    } else {
+        cell.innerHTML = '<span class="journal-mark-empty">·</span>';
+    }
+}
+
 async function saveMarkFromInput(studentId, lessonDate) {
     const inp = document.getElementById('markValueInput');
     const commentInp = document.getElementById('markCommentInput');
@@ -2042,6 +1976,10 @@ async function saveMark(studentId, lessonDate, type, pointsOverride, commentOver
         comment = 'н';
     }
 
+    // Мгновенный отклик в таблице
+    optimisticJournalCell(studentId, lessonDate, points, type === 'absent');
+    document.getElementById('markModal')?.remove();
+
     const res = await api('/api/teacher/journal', {
         method: 'POST',
         body: JSON.stringify({
@@ -2056,20 +1994,20 @@ async function saveMark(studentId, lessonDate, type, pointsOverride, commentOver
 
     if (!res.ok) {
         alert(res.data?.message || 'Ошибка сохранения');
+        await loadJournal(state.journalGroup);
         return;
     }
 
-    document.getElementById('markModal')?.remove();
     await loadJournal(state.journalGroup);
 }
 
 async function deleteMarkEntry(entryId, studentId) {
+    document.getElementById('markModal')?.remove();
     const res = await api(`/api/teacher/journal/${entryId}`, { method: 'DELETE' });
     if (!res.ok) {
         alert('Не удалось удалить отметку');
         return;
     }
-    document.getElementById('markModal')?.remove();
     await loadJournal(state.journalGroup);
 }
 
@@ -2303,7 +2241,7 @@ async function deleteLessonDate(group, date) {
     await loadJournal(group);
 }
 
-// ---- Модалка подробной активности студента (журнал + решённые задачи) ----
+// ---- Модалка подробной активности студента ----
 async function openStudentActivityModal(studentId) {
     document.getElementById('studentActivityModal')?.remove();
 
@@ -2355,7 +2293,6 @@ async function loadStudentActivity(studentId) {
         titleEl.textContent = `${student.username} · группа ${String(student.group_label || '').replace('-', '.')}`;
     }
 
-    // Связываем XP из активностей, баллы журнала и итоговую оценку
     const totalActivityXP = (completions || []).reduce((sum, item) => sum + (Number(item.earned_xp) || 0), 0);
     const journalPoints = Number(journal.total_points) || 0;
     const effectivePoints = calcEffectivePoints(journalPoints, totalActivityXP);
@@ -2563,9 +2500,12 @@ function setTeacherGroup(group) {
     renderTeacherMaterialsContent();
 }
 
-// ---- Модалка «Добавить лекцию» ----
+// ---- Модалка «Добавить лекцию» (с загрузкой с ПК любых форматов) ----
 function openAddLectureModal() {
     document.getElementById('addLectureModal')?.remove();
+    _selectedLecFileData = null;
+    _selectedLecFileName = null;
+    _selectedLecFileType = null;
 
     const modal = document.createElement('div');
     modal.id = 'addLectureModal';
@@ -2604,7 +2544,7 @@ function openAddLectureModal() {
 
                         <div class="form-group mb-0">
                             <div class="flex justify-between items-center" style="margin-bottom: 8px;">
-                                <label class="form-label" style="margin:0;">PDF из папки lectures</label>
+                                <label class="form-label" style="margin:0;">Файл из папки lectures</label>
                                 <button type="button"
                                         onclick="loadLectureFilesForSelect('lecFileName', '')"
                                         class="btn btn-ghost btn-sm"
@@ -2615,6 +2555,19 @@ function openAddLectureModal() {
                             <select id="lecFileName" class="form-select">
                                 <option value="">-- Без файла (только текст) --</option>
                             </select>
+                        </div>
+
+                        <div class="text-center text-xs text-mute">— или загрузить с компьютера —</div>
+
+                        <div class="rounded-2xl p-4 text-center cursor-pointer relative"
+                             style="border:2px dashed var(--line-strong); background: var(--cream-50);">
+                            <input type="file" id="lecFile"
+                                   class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                   onchange="handleLecFileSelect(this)" />
+                            <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-1"></i>
+                            <div class="text-xs text-mute" id="lecFileNameDisplay">
+                                Нажмите, чтобы прикрепить файл с компьютера (любой формат)
+                            </div>
                         </div>
 
                         <div class="form-group mb-0">
@@ -2645,9 +2598,31 @@ function openAddLectureModal() {
 
 function closeAddLectureModal() {
     document.getElementById('addLectureModal')?.remove();
+    _selectedLecFileData = null;
+    _selectedLecFileName = null;
+    _selectedLecFileType = null;
 }
 
-// ---- Модалка «Добавить активность» ----
+async function handleLecFileSelect(input) {
+    if (!input || !input.files || !input.files[0]) return;
+    const file = input.files[0];
+    if (file.size > 50 * 1024 * 1024) {
+        alert('Файл слишком большой (макс 50 МБ)');
+        input.value = '';
+        return;
+    }
+    _selectedLecFileName = file.name;
+    _selectedLecFileType = file.type || 'application/octet-stream';
+    _selectedLecFileData = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.readAsDataURL(file);
+    });
+    const disp = document.getElementById('lecFileNameDisplay');
+    if (disp) disp.textContent = `${file.name} (готов к загрузке)`;
+}
+
+// ---- Модалка «Добавить активность» (любые форматы) ----
 function openAddActivityModal() {
     document.getElementById('addActivityModal')?.remove();
 
@@ -2744,7 +2719,7 @@ function openAddActivityModal() {
                                    onchange="handleFileSelect(this)" />
                             <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-1"></i>
                             <div class="text-xs text-mute" id="fileNameDisplay">
-                                Нажмите, чтобы прикрепить файл с компьютера
+                                Нажмите, чтобы прикрепить файл с компьютера (любой формат)
                             </div>
                         </div>
 
@@ -2847,6 +2822,7 @@ function removeActQuestion(index) {
 }
 
 function updateActQuestion(index, field, value) {
+    if (!_tempQuestions[index]) return;
     if (field === 'text') _tempQuestions[index].text = value;
     if (field === 'opt0') _tempQuestions[index].options[0] = value;
     if (field === 'opt1') _tempQuestions[index].options[1] = value;
@@ -3062,6 +3038,7 @@ function renderTeacherMaterialsContent() {
     `;
 }
 
+// Возвращена кнопка просмотра лекции
 function renderTeacherLectureItem(l) {
     const isVisible = Number(l.is_visible) === 1;
     const fIcon = l.file_name
@@ -3086,6 +3063,11 @@ function renderTeacherLectureItem(l) {
                 </div>
             </div>
 
+            <button onclick="openLecture(${l.id})"
+                    class="btn-icon" title="Просмотреть лекцию">
+                <i class="fas fa-book-open"></i>
+            </button>
+
             <button onclick="toggleLectureVisibility(${l.id}, ${isVisible ? 0 : 1})"
                     class="btn-icon" title="${isVisible ? 'Скрыть' : 'Показать'}">
                 <i class="fas fa-${isVisible ? 'eye' : 'eye-slash'}"></i>
@@ -3105,6 +3087,7 @@ function renderTeacherLectureItem(l) {
     `;
 }
 
+// Возвращена кнопка просмотра активности преподавателем
 function renderTeacherActivityItem(a) {
     const isVisible = Number(a.is_visible) === 1;
     const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
@@ -3130,6 +3113,11 @@ function renderTeacherActivityItem(a) {
                 </div>
             </div>
 
+            <button onclick="openTeacherActivityView(${a.id})"
+                    class="btn-icon" title="Просмотреть задание">
+                <i class="fas fa-search"></i>
+            </button>
+
             <button onclick="toggleActivityVisibility(${a.id}, ${isVisible ? 0 : 1})"
                     class="btn-icon" title="${isVisible ? 'Скрыть' : 'Показать'}">
                 <i class="fas fa-${isVisible ? 'eye' : 'eye-slash'}"></i>
@@ -3147,6 +3135,119 @@ function renderTeacherActivityItem(a) {
             </button>
         </div>
     `;
+}
+
+// Модалка просмотра активности преподавателем (с правильными ответами)
+async function openTeacherActivityView(id) {
+    document.getElementById('teacherActivityViewModal')?.remove();
+    const { ok, data } = await api(`/api/teacher/activities/${id}`);
+    if (!ok) {
+        alert('Не удалось загрузить задание');
+        return;
+    }
+
+    const cfg = TYPE_CONFIG[data.type] || TYPE_CONFIG.custom;
+    const isTest = data.type === 'test' || data.type === 'quiz';
+    const isCustom = data.type === 'custom';
+
+    let fileHtml = '';
+    if (data.file_data && data.file_name) {
+        fileHtml = `
+            <div class="mt-4 p-3 rounded-xl flex items-center justify-between gap-3"
+                 style="background:var(--cream-50); border:1px solid var(--line);">
+                <div class="font-bold text-sm truncate">
+                    <i class="fas fa-paperclip mr-2"></i>${escapeHtml(data.file_name)}
+                </div>
+                <a href="data:application/octet-stream;base64,${data.file_data}"
+                   download="${escapeHtml(data.file_name)}"
+                   class="btn btn-secondary btn-sm">
+                    <i class="fas fa-download"></i> Скачать
+                </a>
+            </div>`;
+    } else if (data.file_name) {
+        fileHtml = `
+            <div class="mt-4 p-3 rounded-xl flex items-center justify-between gap-3"
+                 style="background:var(--cream-50); border:1px solid var(--line);">
+                <div class="font-bold text-sm truncate">
+                    <i class="fas fa-paperclip mr-2"></i>${escapeHtml(data.file_name)}
+                </div>
+                <a href="/tasks/${encodeURIComponent(data.file_name)}"
+                   target="_blank"
+                   class="btn btn-secondary btn-sm">
+                    <i class="fas fa-external-link-alt"></i> Открыть
+                </a>
+            </div>`;
+    }
+
+    const answerHtml = isCustom
+        ? `<div class="mt-4 p-3 rounded-xl" style="background:var(--mint-50); border:1px solid var(--mint-200);">
+             <div class="text-xs uppercase font-bold text-mute mb-1">Правильный ответ</div>
+             <div class="font-bold text-ink">${escapeHtml(data.correct_answer || '—')}</div>
+           </div>`
+        : '';
+
+    const questionsHtml = isTest && Array.isArray(data.questions) && data.questions.length
+        ? `<div class="mt-6 space-y-3">
+             <h3 class="text-xs font-bold uppercase tracking-wider text-mute">Вопросы (${data.questions.length})</h3>
+             ${data.questions.map((q, i) => {
+                 const isText = (q.question_type || 'choice') === 'text';
+                 const body = isText
+                     ? `<div class="mt-2 text-sm">Правильный ответ: <span class="badge badge-mint">${escapeHtml(q.correct_text || '—')}</span></div>`
+                     : `<div class="mt-2 space-y-1">${(q.options || []).map((opt, idx) => {
+                         const isRight = Number(q.correct_option) === idx;
+                         return `<div class="p-2 rounded-lg text-sm flex items-center gap-2"
+                                      style="background:${isRight ? 'var(--mint-50)' : 'var(--cream-50)'}; border:1px solid ${isRight ? 'var(--mint-300)' : 'var(--line)'};">
+                             <span>${isRight ? '✅' : '○'}</span>
+                             <span>${escapeHtml(opt)}</span>
+                         </div>`;
+                     }).join('')}</div>`;
+                 return `<div class="p-4 rounded-xl" style="background:#fff; border:1px solid var(--line);">
+                     <div class="font-bold text-ink">#${i + 1}. ${escapeHtml(q.question_text || q.text)}</div>
+                     ${body}
+                 </div>`;
+             }).join('')}
+           </div>`
+        : '';
+
+    const modal = document.createElement('div');
+    modal.id = 'teacherActivityViewModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
+            <div class="modal" style="max-width: 720px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                             style="background:var(--rose-100); color:var(--rose-500);">
+                            <i class="fas ${cfg.icon}"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="truncate" style="margin:0;">${escapeHtml(data.title)}</h2>
+                            <div class="text-xs text-mute">${cfg.label} · ${data.xp || 10} XP · Группа ${Number(data.course)}.${Number(data.semester)}</div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-icon"
+                            onclick="document.getElementById('teacherActivityViewModal').remove()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div class="text-ink whitespace-pre-wrap leading-relaxed" style="font-size: 1rem;">
+                        ${escapeHtml(data.description || 'Без описания')}
+                    </div>
+                    ${fileHtml}
+                    ${answerHtml}
+                    ${questionsHtml}
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary"
+                            onclick="document.getElementById('teacherActivityViewModal').remove()">
+                        Закрыть
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
 }
 
 async function toggleLectureVisibility(id, newVal) {
@@ -3173,7 +3274,6 @@ async function deleteLecture(id) {
     const res = await api(`/api/teacher/lectures/${id}`, { method: 'DELETE' });
 
     if (!res.ok) {
-        console.error('deleteLecture failed:', res);
         alert(res.data?.message || 'Не удалось удалить лекцию');
         return;
     }
@@ -3192,7 +3292,6 @@ async function deleteActivity(id) {
     const res = await api(`/api/teacher/activities/${id}`, { method: 'DELETE' });
 
     if (!res.ok) {
-        console.error('deleteActivity failed:', res);
         alert(res.data?.message || 'Не удалось удалить активность');
         loadTeacherMaterials();
         return;
@@ -3207,6 +3306,9 @@ function openEditLectureModal(id) {
     if (!lec) return;
 
     document.getElementById('editLectureModal')?.remove();
+    _editLecFileData = null;
+    _editLecFileName = null;
+    _editLecFileType = null;
 
     const modal = document.createElement('div');
     modal.id = 'editLectureModal';
@@ -3254,10 +3356,23 @@ function openEditLectureModal(id) {
                         </div>
 
                         <div class="form-group mb-0">
-                            <label class="form-label">PDF из папки lectures</label>
+                            <label class="form-label">Файл из папки lectures</label>
                             <select id="editLecFileName" class="form-select">
                                 <option value="">-- Без файла --</option>
                             </select>
+                        </div>
+
+                        <div class="text-center text-xs text-mute">— или заменить файлом с компьютера —</div>
+
+                        <div class="rounded-2xl p-4 text-center cursor-pointer relative"
+                             style="border:2px dashed var(--line-strong); background: var(--cream-50);">
+                            <input type="file" id="editLecFile"
+                                   class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                   onchange="handleEditLecFileSelect(this)" />
+                            <i class="fas fa-cloud-upload-alt text-2xl text-mute mb-1"></i>
+                            <div class="text-xs text-mute" id="editLecFileNameDisplay">
+                                Нажмите, чтобы прикрепить файл с компьютера
+                            </div>
                         </div>
 
                         <div class="form-group mb-0">
@@ -3291,6 +3406,25 @@ function openEditLectureModal(id) {
     loadLectureFilesForSelect('editLecFileName', lec.file_name || '');
 
     document.getElementById('editLectureForm').dataset.editId = String(id);
+}
+
+async function handleEditLecFileSelect(input) {
+    if (!input || !input.files || !input.files[0]) return;
+    const file = input.files[0];
+    if (file.size > 50 * 1024 * 1024) {
+        alert('Файл слишком большой (макс 50 МБ)');
+        input.value = '';
+        return;
+    }
+    _editLecFileName = file.name;
+    _editLecFileType = file.type || 'application/octet-stream';
+    _editLecFileData = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.readAsDataURL(file);
+    });
+    const disp = document.getElementById('editLecFileNameDisplay');
+    if (disp) disp.textContent = `${file.name} (готов к загрузке)`;
 }
 
 function openEditActivityModal(id) {
@@ -3400,6 +3534,8 @@ function openEditActivityModal(id) {
                                 <option value="">-- Не использовать --</option>
                             </select>
                         </div>
+
+                        <div class="text-center text-xs text-mute">— или заменить файлом с компьютера —</div>
 
                         <div class="rounded-2xl p-4 text-center cursor-pointer relative"
                              style="border:2px dashed var(--line-strong); background: var(--cream-50);">
@@ -3621,9 +3757,7 @@ async function loadLectureFilesForSelect(selectId, selectedFile) {
         const files = ok && Array.isArray(data.files) ? data.files : (Array.isArray(data) ? data : []);
         sel.innerHTML = '<option value="">-- Без файла (только текст) --</option>' +
             files.map(f => `<option value="${escapeHtml(f)}" ${f === selectedFile ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
-    } catch (e) {
-        // Если эндпоинт недоступен, оставляем базовый option
-    }
+    } catch (e) {}
 }
 
 async function loadTaskFilesForSelect(selectId, selectedFile) {
@@ -3634,16 +3768,14 @@ async function loadTaskFilesForSelect(selectId, selectedFile) {
         const files = ok && Array.isArray(data.files) ? data.files : (Array.isArray(data) ? data : []);
         sel.innerHTML = '<option value="">-- Не использовать --</option>' +
             files.map(f => `<option value="${escapeHtml(f)}" ${f === selectedFile ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('');
-    } catch (e) {
-        // Если эндпоинт недоступен, оставляем базовый option
-    }
+    } catch (e) {}
 }
 
 async function handleFileSelect(input) {
     if (!input || !input.files || !input.files[0]) return;
     const file = input.files[0];
-    if (file.size > 10 * 1024 * 1024) {
-        alert('Файл слишком большой (макс 10 МБ)');
+    if (file.size > 50 * 1024 * 1024) {
+        alert('Файл слишком большой (макс 50 МБ)');
         input.value = '';
         return;
     }
@@ -3661,8 +3793,8 @@ async function handleFileSelect(input) {
 async function handleEditFileSelect(input) {
     if (!input || !input.files || !input.files[0]) return;
     const file = input.files[0];
-    if (file.size > 10 * 1024 * 1024) {
-        alert('Файл слишком большой (макс 10 МБ)');
+    if (file.size > 50 * 1024 * 1024) {
+        alert('Файл слишком большой (макс 50 МБ)');
         input.value = '';
         return;
     }
@@ -3721,7 +3853,7 @@ async function loadSubmissions() {
         return;
     }
 
-    _submissions = Array.isArray(data) ? data : (data.submissions || []);
+    _submissions = Array.isArray(data) ? data : (Array.isArray(data.submissions) ? data.submissions : []);
 
     if (!_submissions.length) {
         container.innerHTML = emptyState(
@@ -3760,33 +3892,30 @@ async function loadSubmissions() {
                 : '');
 
         const dateStr = s.completed_at || s.created_at || '';
-        const answerPreview = s.answer ? escapeHtml(s.answer) : '';
 
         return `
-            <div class="submission-card" data-submission-id="${s.id}">
+            <div class="submission-card" data-submission-id="${s.id || ''}" data-student-id="${s.student_id}" data-activity-id="${s.activity_id}">
                 <div class="submission-card-header">
                     <div class="min-w-0">
                         <div class="font-bold text-ink truncate">${escapeHtml(s.username || s.student_name || 'Студент')}</div>
-                        <div class="text-xs text-mute truncate">
-                            ${answerPreview ? `${answerPreview} · ` : ''}${escapeHtml(formatDate(dateStr))}
-                        </div>
+                        <div class="text-xs text-mute truncate">${escapeHtml(formatDate(dateStr))}</div>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                         <button type="button"
-                                onclick="checkSubmission(${s.id}, 1)"
-                                class="btn btn-sm"
+                                class="btn btn-sm js-sub-correct"
+                                onclick="checkSubmission(${s.id || 0}, ${s.student_id}, ${s.activity_id}, 1)"
                                 style="${correctBtnStyle}">
                             <i class="fas fa-check"></i> Верно
                         </button>
                         <button type="button"
-                                onclick="checkSubmission(${s.id}, 2)"
-                                class="btn btn-sm"
+                                class="btn btn-sm js-sub-incorrect"
+                                onclick="checkSubmission(${s.id || 0}, ${s.student_id}, ${s.activity_id}, 2)"
                                 style="${incorrectBtnStyle}">
                             <i class="fas fa-times"></i> Неверно
                         </button>
                         <button type="button"
-                                onclick="checkSubmission(${s.id}, 0)"
                                 class="btn-icon"
+                                onclick="checkSubmission(${s.id || 0}, ${s.student_id}, ${s.activity_id}, 0)"
                                 title="Сбросить отметку">
                             <i class="fas fa-undo"></i>
                         </button>
@@ -3802,25 +3931,41 @@ async function loadSubmissions() {
     }).join('');
 }
 
-async function checkSubmission(id, checkedValue) {
-    const res = await api(`/api/teacher/submissions/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ checked: checkedValue })
-    });
+// Мгновенное обновление кнопок карточки + отправка на сервер
+async function checkSubmission(rowId, studentId, activityId, checkedValue) {
+    const card = document.querySelector(`.submission-card[data-student-id="${studentId}"][data-activity-id="${activityId}"]`);
+    if (card) {
+        const btnOk = card.querySelector('.js-sub-correct');
+        const btnFail = card.querySelector('.js-sub-incorrect');
 
-    if (!res.ok) {
-        // fallback: возможно, роут называется photos или task-photos
-        const res2 = await api(`/api/teacher/photos/${id}/check`, {
-            method: 'PATCH',
-            body: JSON.stringify({ checked: checkedValue })
-        });
-        if (!res2.ok) {
-            alert(res2.data?.message || 'Не удалось сохранить отметку');
-            return;
-        }
+        const greenStyle = 'background:#10b981 !important; color:#fff !important; border:1px solid #10b981 !important; box-shadow:0 4px 12px rgba(16,185,129,.35); font-weight:700;';
+        const redStyle = 'background:#ef4444 !important; color:#fff !important; border:1px solid #ef4444 !important; box-shadow:0 4px 12px rgba(239,68,68,.35); font-weight:700;';
+        const whiteStyle = 'background:#fff; color:#1f2937; border:1px solid #e5e7eb;';
+
+        if (btnOk) btnOk.setAttribute('style', checkedValue === 1 ? greenStyle : whiteStyle);
+        if (btnFail) btnFail.setAttribute('style', checkedValue === 2 ? redStyle : whiteStyle);
     }
 
-    await loadSubmissions();
+    let res = await api('/api/teacher/completions/check', {
+        method: 'PATCH',
+        body: JSON.stringify({ studentId, activityId, verdict: checkedValue, checked: checkedValue })
+    });
+
+    if (!res.ok && rowId) {
+        res = await api(`/api/teacher/submissions/${rowId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ studentId, activityId, checked: checkedValue })
+        });
+    }
+
+    if (!res.ok) {
+        alert(res.data?.message || 'Не удалось сохранить отметку');
+        await loadSubmissions();
+        return;
+    }
+
+    const item = _submissions.find(s => Number(s.student_id) === Number(studentId) && Number(s.activity_id) === Number(activityId));
+    if (item) item.checked = checkedValue;
 }
 
 // ============ ОБРАБОТЧИКИ ФОРМ И НАВИГАЦИЯ ============
@@ -3833,11 +3978,6 @@ function navigate(page, params = {}) {
 }
 
 function render() {
-    const app = document.getElementById('app') || document.body;
-    const root = document.getElementById('app') || document.getElementById('root') || document.getElementById('main');
-
-    // Если контейнер #app/#root существует, рендерим в него, иначе в body
-    const target = document.getElementById('app') || document.getElementById('root');
     const contentHtml = (() => {
         if (!state.isAuthenticated) {
             if (state.currentPage === 'register') return renderRegisterPage();
@@ -3859,18 +3999,15 @@ function render() {
         }
     })();
 
+    const target = document.getElementById('app') || document.getElementById('root');
     const html = `
         ${renderHeader()}
         <main class="pb-12">${contentHtml}</main>
     `;
 
-    if (target) {
-        target.innerHTML = html;
-    } else {
-        document.body.innerHTML = html;
-    }
+    if (target) target.innerHTML = html;
+    else document.body.innerHTML = html;
 
-    // Запуск загрузчиков данных для текущей страницы
     if (state.isAuthenticated) {
         if (state.currentPage === 'materials') loadMaterials();
         else if (state.currentPage === 'activity') loadActivity();
@@ -3912,7 +4049,7 @@ function bindForms() {
             state.isAuthenticated = true;
             state.role = user.role || state.loginRole;
             state.currentUser = user.username || username;
-            state.userId = user.id || null;
+            state.userId = user.id || user.userId || null;
             state.userMeta = {
                 group: user.group || user.group_label || '3-1',
                 course: Number(user.course) || 3,
@@ -4016,24 +4153,17 @@ function bindForms() {
             });
 
             if (!res.ok) {
-                const res2 = await api('/api/profile/password', {
-                    method: 'POST',
-                    body: JSON.stringify({ currentPassword, newPassword })
-                });
-                if (!res2.ok) {
-                    if (errEl) {
-                        errEl.textContent = res2.data?.message || 'Не удалось обновить пароль';
-                        errEl.classList.remove('hidden');
-                    }
-                    return;
+                if (errEl) {
+                    errEl.textContent = res.data?.message || 'Не удалось обновить пароль';
+                    errEl.classList.remove('hidden');
                 }
+            } else {
+                if (okEl) {
+                    okEl.textContent = 'Пароль успешно обновлён';
+                    okEl.classList.remove('hidden');
+                }
+                teacherPasswordForm.reset();
             }
-
-            if (okEl) {
-                okEl.textContent = 'Пароль успешно обновлён';
-                okEl.classList.remove('hidden');
-            }
-            teacherPasswordForm.reset();
         };
     }
 
@@ -4043,12 +4173,25 @@ function bindForms() {
             e.preventDefault();
             const groups = Array.from(document.querySelectorAll('.lec-group-cb:checked')).map(cb => cb.value);
             const title = document.getElementById('lecTitle')?.value.trim();
-            const file_name = document.getElementById('lecFileName')?.value || null;
+            const selectedFromServer = document.getElementById('lecFileName')?.value || null;
             const content = document.getElementById('lecContent')?.value.trim();
+
+            const fileName = _selectedLecFileName || selectedFromServer;
+            const payload = {
+                groups,
+                title,
+                content,
+                file_name: fileName,
+                fileName,
+                file_data: _selectedLecFileData,
+                fileData: _selectedLecFileData,
+                file_type: _selectedLecFileType,
+                fileType: _selectedLecFileType
+            };
 
             const res = await api('/api/teacher/lectures', {
                 method: 'POST',
-                body: JSON.stringify({ groups, title, file_name, content })
+                body: JSON.stringify(payload)
             });
 
             if (!res.ok) {
@@ -4082,6 +4225,8 @@ function bindForms() {
                 correct_text: q.question_type === 'text' ? q.correct_text : null
             })) : [];
 
+            const fileName = _selectedFileName || serverFileName;
+
             const payload = {
                 groups,
                 type,
@@ -4089,8 +4234,12 @@ function bindForms() {
                 title,
                 description,
                 correct_answer,
-                file_name: _selectedFileName || serverFileName,
+                file_name: fileName,
+                fileName,
                 file_data: _selectedFileData,
+                fileData: _selectedFileData,
+                file_type: _selectedFileType,
+                fileType: _selectedFileType,
                 time_limit: type === 'quiz' ? time_limit : null,
                 questions
             };
@@ -4118,23 +4267,32 @@ function bindForms() {
             const course = Number(document.getElementById('editLecCourse')?.value);
             const semester = Number(document.getElementById('editLecSemester')?.value);
             const title = document.getElementById('editLecTitle')?.value.trim();
-            const file_name = document.getElementById('editLecFileName')?.value || null;
+            const selectedFromServer = document.getElementById('editLecFileName')?.value || null;
             const content = document.getElementById('editLecContent')?.value.trim();
+
+            const fileName = _editLecFileName || selectedFromServer;
+
+            const payload = {
+                course,
+                semester,
+                title,
+                content,
+                file_name: fileName,
+                fileName,
+                file_data: _editLecFileData,
+                fileData: _editLecFileData,
+                file_type: _editLecFileType,
+                fileType: _editLecFileType
+            };
 
             const res = await api(`/api/teacher/lectures/${id}`, {
                 method: 'PUT',
-                body: JSON.stringify({ course, semester, title, file_name, content })
+                body: JSON.stringify(payload)
             });
 
             if (!res.ok) {
-                const res2 = await api(`/api/teacher/lectures/${id}`, {
-                    method: 'PATCH',
-                    body: JSON.stringify({ course, semester, title, file_name, content })
-                });
-                if (!res2.ok) {
-                    alert(res2.data?.message || 'Не удалось сохранить лекцию');
-                    return;
-                }
+                alert(res.data?.message || 'Не удалось сохранить лекцию');
+                return;
             }
 
             document.getElementById('editLectureModal')?.remove();
@@ -4167,6 +4325,8 @@ function bindForms() {
                 correct_text: q.question_type === 'text' ? q.correct_text : null
             })) : [];
 
+            const fileName = _editActFileName || serverFileName;
+
             const payload = {
                 course,
                 semester,
@@ -4176,8 +4336,12 @@ function bindForms() {
                 title,
                 description,
                 correct_answer,
-                file_name: _editActFileName || serverFileName,
+                file_name: fileName,
+                fileName,
                 file_data: _editActFileData,
+                fileData: _editActFileData,
+                file_type: _editActFileType,
+                fileType: _editActFileType,
                 time_limit: type === 'quiz' ? time_limit : null,
                 questions
             };
@@ -4188,14 +4352,8 @@ function bindForms() {
             });
 
             if (!res.ok) {
-                const res2 = await api(`/api/teacher/activities/${id}`, {
-                    method: 'PATCH',
-                    body: JSON.stringify(payload)
-                });
-                if (!res2.ok) {
-                    alert(res2.data?.message || 'Не удалось сохранить активность');
-                    return;
-                }
+                alert(res.data?.message || 'Не удалось сохранить активность');
+                return;
             }
 
             document.getElementById('editActivityModal')?.remove();
@@ -4225,7 +4383,7 @@ async function checkAuth() {
             state.isAuthenticated = true;
             state.role = user.role || 'student';
             state.currentUser = user.username || null;
-            state.userId = user.id || null;
+            state.userId = user.id || user.userId || null;
             state.userMeta = {
                 group: user.group || user.group_label || '3-1',
                 course: Number(user.course) || 3,
@@ -4238,7 +4396,6 @@ async function checkAuth() {
     } catch (e) {}
 }
 
-// ============ ИНИЦИАЛИЗАЦИЯ ============
 async function initApp() {
     injectCustomStyles();
     await checkAuth();

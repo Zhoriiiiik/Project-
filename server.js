@@ -19,8 +19,8 @@ app.use(express.json({ limit: '100mb' }));
 const LECTURES_DIR = path.join(__dirname, 'lectures');
 const TASKS_DIR = path.join(__dirname, 'tasks');
 
-if (!fs.existsSync(LECTURES_DIR)) fs.mkdirSync(LECTURES_DIR);
-if (!fs.existsSync(TASKS_DIR)) fs.mkdirSync(TASKS_DIR);
+if (!fs.existsSync(LECTURES_DIR)) fs.mkdirSync(LECTURES_DIR, { recursive: true });
+if (!fs.existsSync(TASKS_DIR)) fs.mkdirSync(TASKS_DIR, { recursive: true });
 
 app.use('/lectures', express.static(LECTURES_DIR));
 app.use('/tasks', express.static(TASKS_DIR));
@@ -32,6 +32,75 @@ const secureCookie =
 
 const ACTIVITY_TYPES = ['custom', 'cipher', 'quiz', 'game', 'test'];
 const CIPHER_GROUP = '3-1';
+
+// ============ ФАЙЛЫ: СОХРАНЕНИЕ НА ДИСК И ОПРЕДЕЛЕНИЕ ТИПА ============
+function sanitizeFileName(name) {
+    const base = path.basename(String(name || 'file')).trim();
+    const cleaned = base
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .replace(/\s+/g, '_')
+        .replace(/_+/g, '_');
+    return cleaned || 'file';
+}
+
+function guessMimeType(fileName) {
+    const ext = String(fileName || '').split('.').pop().toLowerCase();
+    const map = {
+        pdf: 'application/pdf',
+        doc: 'application/msword',
+        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        xls: 'application/vnd.ms-excel',
+        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ppt: 'application/vnd.ms-powerpoint',
+        pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        zip: 'application/zip',
+        rar: 'application/vnd.rar',
+        '7z': 'application/x-7z-compressed',
+        tar: 'application/x-tar',
+        gz: 'application/gzip',
+        txt: 'text/plain',
+        md: 'text/markdown',
+        csv: 'text/csv',
+        png: 'image/png',
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        gif: 'image/gif',
+        webp: 'image/webp',
+        svg: 'image/svg+xml',
+        bmp: 'image/bmp',
+        html: 'text/html',
+        htm: 'text/html',
+        css: 'text/css',
+        js: 'application/javascript',
+        json: 'application/json',
+        xml: 'application/xml',
+        py: 'text/x-python',
+        c: 'text/x-c',
+        cpp: 'text/x-c++',
+        java: 'text/x-java'
+    };
+    return map[ext] || 'application/octet-stream';
+}
+
+function saveBase64ToDir(dir, originalName, base64Data) {
+    const safeName = sanitizeFileName(originalName || 'file');
+    const targetPath = path.join(dir, safeName);
+    const buffer = Buffer.from(String(base64Data), 'base64');
+    fs.writeFileSync(targetPath, buffer);
+    return safeName;
+}
+
+function listFilesInDir(dir) {
+    try {
+        return fs
+            .readdirSync(dir, { withFileTypes: true })
+            .filter(d => d.isFile() && !d.name.startsWith('.'))
+            .map(d => d.name)
+            .sort((a, b) => a.localeCompare(b, 'ru'));
+    } catch (e) {
+        return [];
+    }
+}
 
 function tokenOf(req) {
     return (req.headers.cookie || '').match(
@@ -161,14 +230,6 @@ async function getStudentActivityXP(studentId) {
     return Number(rows[0]?.xp || 0);
 }
 
-async function getStudentJournalPoints(studentId) {
-    const { rows } = await db.execute({
-        sql: 'SELECT COALESCE(SUM(points), 0) AS pts FROM journal_entries WHERE student_id = ?',
-        args: [studentId]
-    });
-    return Number(rows[0]?.pts || 0);
-}
-
 async function ensureTeacherExists() {
     if (process.env.TEACHER_RESET === 'true') {
         await teacherDb.execute({ sql: 'DELETE FROM teacher', args: [] });
@@ -194,52 +255,49 @@ async function ensureTeacherExists() {
 
 // 🔧 ЖУРНАЛ: таблицы дат занятий и записей баллов/посещений/пропусков
 async function ensureJournalTable() {
-    await db.execute({
-        sql: `
-            CREATE TABLE IF NOT EXISTS journal_entries (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                student_id INTEGER NOT NULL,
-                points INTEGER NOT NULL,
-                type TEXT DEFAULT 'activity',
-                comment TEXT,
-                lesson_date TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        `,
-        args: []
-    });
+    await db.batch([
+        {
+            sql: `
+                CREATE TABLE IF NOT EXISTS journal_entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    points INTEGER NOT NULL,
+                    type TEXT DEFAULT 'activity',
+                    comment TEXT,
+                    lesson_date TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            `,
+            args: []
+        },
+        {
+            sql: `
+                CREATE TABLE IF NOT EXISTS journal_lessons (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    group_label TEXT NOT NULL,
+                    lesson_date TEXT NOT NULL,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(group_label, lesson_date)
+                )
+            `,
+            args: []
+        },
+        {
+            sql: 'CREATE INDEX IF NOT EXISTS idx_journal_entries_lesson ON journal_entries(lesson_date)',
+            args: []
+        },
+        {
+            sql: 'CREATE INDEX IF NOT EXISTS idx_journal_entries_student ON journal_entries(student_id)',
+            args: []
+        }
+    ]);
 
     try {
         await db.execute({
             sql: 'ALTER TABLE journal_entries ADD COLUMN lesson_date TEXT',
             args: []
         });
-    } catch (e) {
-        // колонка уже есть — игнорируем
-    }
-
-    await db.execute({
-        sql: `
-            CREATE TABLE IF NOT EXISTS journal_lessons (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                group_label TEXT NOT NULL,
-                lesson_date TEXT NOT NULL,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(group_label, lesson_date)
-            )
-        `,
-        args: []
-    });
-
-    await db.execute({
-        sql: 'CREATE INDEX IF NOT EXISTS idx_journal_entries_lesson ON journal_entries(lesson_date)',
-        args: []
-    });
-
-    await db.execute({
-        sql: 'CREATE INDEX IF NOT EXISTS idx_journal_entries_student ON journal_entries(student_id)',
-        args: []
-    });
+    } catch (e) {}
 }
 
 setInterval(async () => {
@@ -478,13 +536,21 @@ app.get('/api/auth/me', async (req, res) => {
             });
         }
 
-        const { rows: sRows } = await db.execute({
-            sql: 'SELECT id, username, course, semester, group_label FROM students WHERE id = ?',
-            args: [userId]
-        });
+        const [sRes, xpRes] = await db.batch([
+            {
+                sql: 'SELECT id, username, course, semester, group_label FROM students WHERE id = ?',
+                args: [userId]
+            },
+            {
+                sql: 'SELECT COALESCE(SUM(earned_xp), 0) AS xp FROM completions WHERE student_id = ?',
+                args: [userId]
+            }
+        ]);
+
+        const sRows = sRes.rows;
         if (!sRows[0]) return res.status(404).json({ error: 'Не найден' });
 
-        const experience = await getStudentActivityXP(userId);
+        const experience = Number(xpRes.rows[0]?.xp || 0);
 
         return res.json({
             user: {
@@ -653,30 +719,14 @@ app.get('/api/teacher/stats', requireTeacher, async (req, res) => {
 });
 
 app.delete('/api/teacher/students/:id', requireTeacher, async (req, res) => {
-    await db.execute({
-        sql: "DELETE FROM sessions WHERE user_id = ? AND role = 'student'",
-        args: [req.params.id]
-    });
-
-    await db.execute({
-        sql: 'DELETE FROM task_photos WHERE student_id = ?',
-        args: [req.params.id]
-    });
-
-    await db.execute({
-        sql: 'DELETE FROM completions WHERE student_id = ?',
-        args: [req.params.id]
-    });
-
-    await db.execute({
-        sql: 'DELETE FROM journal_entries WHERE student_id = ?',
-        args: [req.params.id]
-    });
-
-    await db.execute({
-        sql: 'DELETE FROM students WHERE id = ?',
-        args: [req.params.id]
-    });
+    const id = req.params.id;
+    await db.batch([
+        { sql: "DELETE FROM sessions WHERE user_id = ? AND role = 'student'", args: [id] },
+        { sql: 'DELETE FROM task_photos WHERE student_id = ?', args: [id] },
+        { sql: 'DELETE FROM completions WHERE student_id = ?', args: [id] },
+        { sql: 'DELETE FROM journal_entries WHERE student_id = ?', args: [id] },
+        { sql: 'DELETE FROM students WHERE id = ?', args: [id] }
+    ]);
 
     res.json({ message: 'OK' });
 });
@@ -707,78 +757,73 @@ app.post(
                     .json({ message: 'Неверная группа' });
             }
 
-            await db.execute({
-                sql: 'UPDATE activities SET is_visible = 0 WHERE course = ? AND semester = ?',
-                args: [c, s]
-            });
-
-            await db.execute({
-                sql: `
-                    DELETE FROM sessions
-                    WHERE role = 'student'
-                      AND user_id IN (
-                          SELECT id FROM students WHERE group_label = ?
-                      )
-                `,
-                args: [group]
-            });
-
-            await db.execute({
-                sql: `
-                    DELETE FROM task_photos
-                    WHERE student_id IN (
-                        SELECT id FROM students WHERE group_label = ?
-                    )
-                `,
-                args: [group]
-            });
-
-            await db.execute({
-                sql: `
-                    DELETE FROM completions
-                    WHERE student_id IN (
-                        SELECT id FROM students WHERE group_label = ?
-                    )
-                `,
-                args: [group]
-            });
-
-            await db.execute({
-                sql: `
-                    DELETE FROM journal_entries
-                    WHERE student_id IN (
-                        SELECT id FROM students WHERE group_label = ?
-                    )
-                `,
-                args: [group]
-            });
-
-            await db.execute({
-                sql: 'DELETE FROM journal_lessons WHERE group_label = ?',
-                args: [group]
-            });
-
-            await db.execute({
-                sql: 'DELETE FROM students WHERE group_label = ?',
-                args: [group]
-            });
+            await db.batch([
+                {
+                    sql: 'UPDATE activities SET is_visible = 0 WHERE course = ? AND semester = ?',
+                    args: [c, s]
+                },
+                {
+                    sql: `
+                        DELETE FROM sessions
+                        WHERE role = 'student'
+                          AND user_id IN (
+                              SELECT id FROM students WHERE group_label = ?
+                          )
+                    `,
+                    args: [group]
+                },
+                {
+                    sql: `
+                        DELETE FROM task_photos
+                        WHERE student_id IN (
+                            SELECT id FROM students WHERE group_label = ?
+                        )
+                    `,
+                    args: [group]
+                },
+                {
+                    sql: `
+                        DELETE FROM completions
+                        WHERE student_id IN (
+                            SELECT id FROM students WHERE group_label = ?
+                        )
+                    `,
+                    args: [group]
+                },
+                {
+                    sql: `
+                        DELETE FROM journal_entries
+                        WHERE student_id IN (
+                            SELECT id FROM students WHERE group_label = ?
+                        )
+                    `,
+                    args: [group]
+                },
+                {
+                    sql: 'DELETE FROM journal_lessons WHERE group_label = ?',
+                    args: [group]
+                },
+                {
+                    sql: 'DELETE FROM students WHERE group_label = ?',
+                    args: [group]
+                }
+            ]);
         } else {
-            await db.execute({
-                sql: "DELETE FROM sessions WHERE role = 'student'",
-                args: []
-            });
-            await db.execute({ sql: 'DELETE FROM task_photos', args: [] });
-            await db.execute({ sql: 'DELETE FROM completions', args: [] });
-            await db.execute({ sql: 'DELETE FROM journal_entries', args: [] });
-            await db.execute({ sql: 'DELETE FROM journal_lessons', args: [] });
-            await db.execute({ sql: 'DELETE FROM students', args: [] });
+            await db.batch([
+                { sql: "DELETE FROM sessions WHERE role = 'student'", args: [] },
+                { sql: 'DELETE FROM task_photos', args: [] },
+                { sql: 'DELETE FROM completions', args: [] },
+                { sql: 'DELETE FROM journal_entries', args: [] },
+                { sql: 'DELETE FROM journal_lessons', args: [] },
+                { sql: 'DELETE FROM students', args: [] }
+            ]);
         }
 
         res.json({ message: 'OK' });
     }
 );
 
-// ========== ЖУРНАЛ (даты занятий + отметки) ==========
+// ========== ЖУРНАЛ (даты занятий + отметки) — БЕЗ N+1 ==========
 app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
     const group = String(req.params.group || '');
     const [c, s] = group.split('-').map(Number);
@@ -786,50 +831,75 @@ app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Неверная группа' });
     }
 
-    const { rows: students } = await db.execute({
-        sql: `SELECT id, username, group_label
-              FROM students
-              WHERE group_label = ?
-              ORDER BY username COLLATE NOCASE ASC`,
-        args: [group]
-    });
+    const [studentsRes, lessonsRes] = await db.batch([
+        {
+            sql: `SELECT id, username, group_label
+                  FROM students
+                  WHERE group_label = ?
+                  ORDER BY username COLLATE NOCASE ASC`,
+            args: [group]
+        },
+        {
+            sql: `SELECT lesson_date FROM journal_lessons
+                  WHERE group_label = ?
+                  ORDER BY lesson_date ASC`,
+            args: [group]
+        }
+    ]);
 
-    const { rows: lessonRows } = await db.execute({
-        sql: `SELECT lesson_date FROM journal_lessons
-              WHERE group_label = ?
-              ORDER BY lesson_date ASC`,
-        args: [group]
-    });
-
+    const students = studentsRes.rows;
     const lessonsSet = new Set(
-        lessonRows.map(r => r.lesson_date).filter(Boolean)
+        lessonsRes.rows.map(r => r.lesson_date).filter(Boolean)
     );
 
-    const result = [];
+    const studentIds = students.map(st => Number(st.id));
+    let entriesAll = [];
+    let xpAll = [];
 
-    for (const st of students) {
-        const { rows: entries } = await db.execute({
-            sql: `SELECT id, points, type, comment, lesson_date, created_at
-                  FROM journal_entries
-                  WHERE student_id = ?
-                  ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) ASC, id ASC`,
-            args: [st.id]
-        });
+    if (studentIds.length) {
+        const ph = studentIds.map(() => '?').join(',');
+        const [entriesRes, xpRes] = await db.batch([
+            {
+                sql: `SELECT id, student_id, points, type, comment, lesson_date, created_at
+                      FROM journal_entries
+                      WHERE student_id IN (${ph})
+                      ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) ASC, id ASC`,
+                args: studentIds
+            },
+            {
+                sql: `SELECT student_id, COALESCE(SUM(earned_xp), 0) AS xp
+                      FROM completions
+                      WHERE student_id IN (${ph})
+                      GROUP BY student_id`,
+                args: studentIds
+            }
+        ]);
+        entriesAll = entriesRes.rows;
+        xpAll = xpRes.rows;
+    }
 
-        for (const e of entries) {
-            const d = e.lesson_date || (e.created_at ? String(e.created_at).slice(0, 10) : null);
-            if (d) lessonsSet.add(d);
-        }
+    const entriesByStudent = new Map();
+    for (const e of entriesAll) {
+        const sid = Number(e.student_id);
+        if (!entriesByStudent.has(sid)) entriesByStudent.set(sid, []);
+        entriesByStudent.get(sid).push(e);
+        const d = e.lesson_date || (e.created_at ? String(e.created_at).slice(0, 10) : null);
+        if (d) lessonsSet.add(d);
+    }
 
-        const journalPoints = entries.reduce(
-            (sum, e) => sum + Number(e.points || 0),
-            0
-        );
-        const activityXP = await getStudentActivityXP(st.id);
+    const xpByStudent = new Map();
+    for (const x of xpAll) {
+        xpByStudent.set(Number(x.student_id), Number(x.xp || 0));
+    }
+
+    const result = students.map(st => {
+        const entries = entriesByStudent.get(Number(st.id)) || [];
+        const journalPoints = entries.reduce((sum, e) => sum + Number(e.points || 0), 0);
+        const activityXP = xpByStudent.get(Number(st.id)) || 0;
         const effectivePoints = calcEffectivePoints(journalPoints, activityXP);
         const grade = calcGrade(effectivePoints);
 
-        result.push({
+        return {
             id: st.id,
             username: st.username,
             total_points: journalPoints,
@@ -837,8 +907,8 @@ app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
             effective_points: effectivePoints,
             grade,
             entries
-        });
-    }
+        };
+    });
 
     const lessons = Array.from(lessonsSet).sort();
 
@@ -858,18 +928,20 @@ app.post('/api/teacher/journal/lessons', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Неверная группа' });
     }
 
-    let added = 0;
-    for (const d of dates) {
-        const dateStr = String(d).trim();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
-        await db.execute({
-            sql: 'INSERT OR IGNORE INTO journal_lessons (group_label, lesson_date) VALUES (?, ?)',
-            args: [group, dateStr]
-        });
-        added++;
+    const validDates = dates
+        .map(d => String(d).trim())
+        .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
+
+    if (validDates.length) {
+        await db.batch(
+            validDates.map(d => ({
+                sql: 'INSERT OR IGNORE INTO journal_lessons (group_label, lesson_date) VALUES (?, ?)',
+                args: [group, d]
+            }))
+        );
     }
 
-    res.json({ message: 'OK', added });
+    res.json({ message: 'OK', added: validDates.length });
 });
 
 // Удаление колонки-даты вместе со всеми отметками за этот день
@@ -884,19 +956,20 @@ app.delete(
             return res.status(400).json({ message: 'Неверная дата' });
         }
 
-        await db.execute({
-            sql: 'DELETE FROM journal_lessons WHERE group_label = ? AND lesson_date = ?',
-            args: [group, date]
-        });
-
-        await db.execute({
-            sql: `
-                DELETE FROM journal_entries
-                WHERE lesson_date = ?
-                  AND student_id IN (SELECT id FROM students WHERE group_label = ?)
-            `,
-            args: [date, group]
-        });
+        await db.batch([
+            {
+                sql: 'DELETE FROM journal_lessons WHERE group_label = ? AND lesson_date = ?',
+                args: [group, date]
+            },
+            {
+                sql: `
+                    DELETE FROM journal_entries
+                    WHERE lesson_date = ?
+                      AND student_id IN (SELECT id FROM students WHERE group_label = ?)
+                `,
+                args: [date, group]
+            }
+        ]);
 
         res.json({ message: 'OK' });
     }
@@ -933,21 +1006,24 @@ app.post('/api/teacher/journal', requireTeacher, async (req, res) => {
             : null;
 
     if (dateStr) {
-        await db.execute({
-            sql: 'DELETE FROM journal_entries WHERE student_id = ? AND lesson_date = ?',
-            args: [Number(studentId), dateStr]
-        });
-
         const { rows: stuRows } = await db.execute({
             sql: 'SELECT group_label FROM students WHERE id = ?',
             args: [Number(studentId)]
         });
+
+        const stmts = [
+            {
+                sql: 'DELETE FROM journal_entries WHERE student_id = ? AND lesson_date = ?',
+                args: [Number(studentId), dateStr]
+            }
+        ];
         if (stuRows[0]) {
-            await db.execute({
+            stmts.push({
                 sql: 'INSERT OR IGNORE INTO journal_lessons (group_label, lesson_date) VALUES (?, ?)',
                 args: [stuRows[0].group_label, dateStr]
             });
         }
+        await db.batch(stmts);
     }
 
     await db.execute({
@@ -979,17 +1055,24 @@ app.delete('/api/teacher/journal/:id', requireTeacher, async (req, res) => {
     res.json({ message: 'OK' });
 });
 
-// Журнал для студента (в его профиле) — ИСПРАВЛЕНО: не двойной счёт
+// Журнал для студента (в его профиле)
 app.get('/api/profile/journal', requireStudent, async (req, res) => {
-    const { rows: entries } = await db.execute({
-        sql: `SELECT id, points, type, comment, lesson_date, created_at
-              FROM journal_entries
-              WHERE student_id = ?
-              ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) DESC, id DESC`,
-        args: [req.userId]
-    });
+    const [entriesRes, compRes] = await db.batch([
+        {
+            sql: `SELECT id, points, type, comment, lesson_date, created_at
+                  FROM journal_entries
+                  WHERE student_id = ?
+                  ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) DESC, id DESC`,
+            args: [req.userId]
+        },
+        {
+            sql: 'SELECT COALESCE(SUM(earned_xp), 0) AS xp FROM completions WHERE student_id = ?',
+            args: [req.userId]
+        }
+    ]);
 
-    const activityTotal = await getStudentActivityXP(req.userId);
+    const entries = entriesRes.rows;
+    const activityTotal = Number(compRes.rows[0]?.xp || 0);
     const journalTotal = entries.reduce(
         (sum, e) => sum + Number(e.points || 0),
         0
@@ -1000,48 +1083,64 @@ app.get('/api/profile/journal', requireStudent, async (req, res) => {
     const linkedXP = calcLinkedXP(activityTotal, journalTotal);
 
     res.json({
-        total_points: journalTotal,       // сырые баллы журнала
-        grade,                            // итоговая оценка по 5-балльной
+        total_points: journalTotal,
+        grade,
         entries,
         journal_total: journalTotal,
-        activity_total: activityTotal,    // XP за активности
+        activity_total: activityTotal,
         effective_points: effectivePoints,
         linked_xp: linkedXP
     });
 });
 
-// Активность студента: журнал + все решённые задачи (для преподавателя)
+// Активность студента: журнал + все решённые задачи (для преподавателя) — 1 BATCH
 app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
     if (!id) return res.status(400).json({ message: 'Неверный ID' });
 
-    const { rows: stuRows } = await db.execute({
-        sql: 'SELECT id, username, group_label FROM students WHERE id = ?',
-        args: [id]
-    });
-    if (!stuRows[0]) return res.status(404).json({ message: 'Не найден' });
+    const [stuRes, entriesRes, compRes, photosRes] = await db.batch([
+        {
+            sql: 'SELECT id, username, group_label FROM students WHERE id = ?',
+            args: [id]
+        },
+        {
+            sql: `SELECT id, points, type, comment, lesson_date, created_at
+                  FROM journal_entries
+                  WHERE student_id = ?
+                  ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) DESC, id DESC`,
+            args: [id]
+        },
+        {
+            sql: `
+                SELECT c.activity_id, c.completed_at, c.earned_xp, c.checked,
+                       a.title, a.type
+                FROM completions c
+                JOIN activities a ON a.id = c.activity_id
+                WHERE c.student_id = ?
+                ORDER BY c.completed_at DESC
+            `,
+            args: [id]
+        },
+        {
+            sql: `SELECT id, activity_id, photo_data, photo_name
+                  FROM task_photos
+                  WHERE student_id = ?`,
+            args: [id]
+        }
+    ]);
 
-    const student = stuRows[0];
+    if (!stuRes.rows[0]) return res.status(404).json({ message: 'Не найден' });
 
-    const { rows: entries } = await db.execute({
-        sql: `SELECT id, points, type, comment, lesson_date, created_at
-              FROM journal_entries
-              WHERE student_id = ?
-              ORDER BY COALESCE(lesson_date, substr(created_at, 1, 10)) DESC, id DESC`,
-        args: [id]
-    });
+    const student = stuRes.rows[0];
+    const entries = entriesRes.rows;
+    const compRows = compRes.rows;
 
-    const { rows: compRows } = await db.execute({
-        sql: `
-            SELECT c.activity_id, c.completed_at, c.earned_xp, c.checked,
-                   a.title, a.type
-            FROM completions c
-            JOIN activities a ON a.id = c.activity_id
-            WHERE c.student_id = ?
-            ORDER BY c.completed_at DESC
-        `,
-        args: [id]
-    });
+    const photosByActivity = new Map();
+    for (const p of photosRes.rows) {
+        const aid = Number(p.activity_id);
+        if (!photosByActivity.has(aid)) photosByActivity.set(aid, []);
+        photosByActivity.get(aid).push(p);
+    }
 
     const journalTotal = entries.reduce(
         (sum, e) => sum + Number(e.points || 0),
@@ -1054,29 +1153,20 @@ app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) =
     const effectivePoints = calcEffectivePoints(journalTotal, activityTotal);
     const grade = calcGrade(effectivePoints);
 
-    const completions = [];
-    for (const c of compRows) {
-        const { rows: photos } = await db.execute({
-            sql: `SELECT id, photo_data, photo_name
-                  FROM task_photos
-                  WHERE student_id = ? AND activity_id = ?`,
-            args: [id, c.activity_id]
-        });
-        completions.push({
-            activity_id: c.activity_id,
-            title: c.title,
-            type: c.type,
-            completed_at: c.completed_at,
-            earned_xp: c.earned_xp,
-            checked: c.checked,
-            photos
-        });
-    }
+    const completions = compRows.map(c => ({
+        activity_id: c.activity_id,
+        title: c.title,
+        type: c.type,
+        completed_at: c.completed_at,
+        earned_xp: c.earned_xp,
+        checked: c.checked,
+        photos: photosByActivity.get(Number(c.activity_id)) || []
+    }));
 
     res.json({
         student,
         journal: {
-            total_points: journalTotal,   // сырые баллы журнала
+            total_points: journalTotal,
             grade,
             entries,
             journal_total: journalTotal,
@@ -1098,7 +1188,7 @@ app.get(
             SELECT
                 id, course, semester, title, content,
                 file_name, file_type, is_visible,
-                CASE WHEN file_name IS NOT NULL THEN 1 ELSE 0 END AS has_file
+                CASE WHEN file_name IS NOT NULL AND file_name != '' THEN 1 ELSE 0 END AS has_file
             FROM lectures
         `;
 
@@ -1131,16 +1221,7 @@ app.get(
 );
 
 function listLectureFiles(req, res) {
-    try {
-        const files = fs
-            .readdirSync(LECTURES_DIR)
-            .filter(f => f.toLowerCase().endsWith('.pdf'))
-            .sort((a, b) => a.localeCompare(b));
-
-        res.json(files);
-    } catch (e) {
-        res.json([]);
-    }
+    res.json(listFilesInDir(LECTURES_DIR));
 }
 
 app.get('/api/teacher/lectures/files', requireTeacher, listLectureFiles);
@@ -1179,16 +1260,21 @@ app.get(
 app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
     const body = req.body || {};
     const { groups, title, content } = body;
-    const fileName = body.fileName ?? body.file_name ?? null;
+    let fileName = body.fileName ?? body.file_name ?? null;
+    const fileData = body.fileData ?? body.file_data ?? null;
 
     if (!title || !String(title).trim()) {
         return res.status(400).json({ message: 'Название обязательно' });
     }
 
+    if (fileData) {
+        fileName = saveBase64ToDir(LECTURES_DIR, fileName || 'lecture', fileData);
+    }
+
     if ((!content || !String(content).trim()) && !fileName) {
         return res
             .status(400)
-            .json({ message: 'Добавьте текст лекции или выберите PDF-файл' });
+            .json({ message: 'Добавьте текст лекции или выберите файл' });
     }
 
     if (fileName && !fs.existsSync(path.join(LECTURES_DIR, fileName))) {
@@ -1224,8 +1310,8 @@ app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
         parsed.push([c, s]);
     }
 
-    for (const [c, s] of parsed) {
-        await db.execute({
+    await db.batch(
+        parsed.map(([c, s]) => ({
             sql: `
                 INSERT INTO lectures
                     (course, semester, title, content, file_name, file_type, is_visible)
@@ -1237,19 +1323,20 @@ app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
                 String(title).trim(),
                 content || '',
                 fileName || null,
-                fileName ? 'application/pdf' : null
+                fileName ? guessMimeType(fileName) : null
             ]
-        });
-    }
+        }))
+    );
 
-    res.json({ message: 'OK' });
+    res.json({ message: 'OK', file_name: fileName });
 });
 
 app.put('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
     const body = req.body || {};
     const { course, semester, title, content } = body;
-    const fileName = body.fileName ?? body.file_name ?? null;
+    let fileName = body.fileName ?? body.file_name ?? null;
+    const fileData = body.fileData ?? body.file_data ?? null;
 
     if (!id) {
         return res.status(400).json({ message: 'Неверный ID' });
@@ -1259,10 +1346,14 @@ app.put('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Название обязательно' });
     }
 
+    if (fileData) {
+        fileName = saveBase64ToDir(LECTURES_DIR, fileName || 'lecture', fileData);
+    }
+
     if ((!content || !String(content).trim()) && !fileName) {
         return res
             .status(400)
-            .json({ message: 'Добавьте текст лекции или выберите PDF-файл' });
+            .json({ message: 'Добавьте текст лекции или выберите файл' });
     }
 
     if (fileName && !fs.existsSync(path.join(LECTURES_DIR, fileName))) {
@@ -1284,12 +1375,12 @@ app.put('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
             String(title).trim(),
             content || '',
             fileName || null,
-            fileName ? 'application/pdf' : null,
+            fileName ? guessMimeType(fileName) : null,
             id
         ]
     });
 
-    res.json({ message: 'OK' });
+    res.json({ message: 'OK', file_name: fileName });
 });
 
 app.patch(
@@ -1386,40 +1477,41 @@ app.get(
                 return rest;
             });
         } else if (req.userRole === 'teacher') {
-            for (const a of result) {
-                if (a.type === 'test' || a.type === 'quiz') {
-                    try {
-                        const { rows: qRows } = await db.execute({
-                            sql: `
-                                SELECT
-                                    id,
-                                    question_text,
-                                    options_json,
-                                    correct_option,
-                                    question_type,
-                                    correct_text
-                                FROM activity_questions
-                                WHERE activity_id = ?
-                                ORDER BY id ASC
-                            `,
-                            args: [a.id]
-                        });
+            const quizIds = result
+                .filter(a => a.type === 'test' || a.type === 'quiz')
+                .map(a => Number(a.id));
 
-                        a.questions = qRows.map(q => ({
-                            id: q.id,
-                            question_text: q.question_text,
-                            options: JSON.parse(q.options_json || '[]'),
-                            correct_option: q.correct_option,
-                            question_type: q.question_type || 'choice',
-                            correct_text: q.correct_text || ''
-                        }));
-                    } catch (err) {
-                        console.error(
-                            'Ошибка загрузки вопросов для активности',
-                            a.id,
-                            err
-                        );
-                        a.questions = [];
+            if (quizIds.length) {
+                const ph = quizIds.map(() => '?').join(',');
+                const { rows: qRows } = await db.execute({
+                    sql: `
+                        SELECT
+                            id, activity_id, question_text, options_json,
+                            correct_option, question_type, correct_text
+                        FROM activity_questions
+                        WHERE activity_id IN (${ph})
+                        ORDER BY id ASC
+                    `,
+                    args: quizIds
+                });
+
+                const qMap = new Map();
+                for (const q of qRows) {
+                    const aid = Number(q.activity_id);
+                    if (!qMap.has(aid)) qMap.set(aid, []);
+                    qMap.get(aid).push({
+                        id: q.id,
+                        question_text: q.question_text,
+                        options: JSON.parse(q.options_json || '[]'),
+                        correct_option: q.correct_option,
+                        question_type: q.question_type || 'choice',
+                        correct_text: q.correct_text || ''
+                    });
+                }
+
+                for (const a of result) {
+                    if (a.type === 'test' || a.type === 'quiz') {
+                        a.questions = qMap.get(Number(a.id)) || [];
                     }
                 }
             }
@@ -1430,15 +1522,7 @@ app.get(
 );
 
 function listTaskFiles(req, res) {
-    try {
-        const files = fs
-            .readdirSync(TASKS_DIR)
-            .sort((a, b) => a.localeCompare(b));
-
-        res.json(files);
-    } catch (e) {
-        res.json([]);
-    }
+    res.json(listFilesInDir(TASKS_DIR));
 }
 
 app.get('/api/teacher/tasks/files', requireTeacher, listTaskFiles);
@@ -1661,18 +1745,19 @@ app.post('/api/activities/:id/photos', requireStudent, async (req, res) => {
         return res.status(400).json({ message: 'Нет фото' });
     }
 
-    for (const p of photos) {
-        if (!p.data) continue;
-
-        await db.execute({
-            sql: 'INSERT INTO task_photos (student_id, activity_id, photo_data, photo_name) VALUES (?, ?, ?, ?)',
-            args: [
-                req.userId,
-                act.id,
-                p.data,
-                p.name || 'photo.jpg'
-            ]
-        });
+    const valid = photos.filter(p => p && p.data);
+    if (valid.length) {
+        await db.batch(
+            valid.map(p => ({
+                sql: 'INSERT INTO task_photos (student_id, activity_id, photo_data, photo_name) VALUES (?, ?, ?, ?)',
+                args: [
+                    req.userId,
+                    act.id,
+                    p.data,
+                    p.name || 'photo.jpg'
+                ]
+            }))
+        );
     }
 
     res.json({ message: 'OK' });
@@ -1692,30 +1777,30 @@ app.get('/api/activities/:id/photos', requireStudent, async (req, res) => {
     res.json({ photos: rows });
 });
 
-// Нормализация файла для активностей (поддержка snake_case и camelCase)
+// Нормализация файла для активностей (с сохранением на диск в tasks/)
 function resolveActivityFile(body) {
     const rawFileName = body.fileName ?? body.file_name ?? body.serverFileName ?? null;
     const rawFileData = body.fileData ?? body.file_data ?? null;
     const rawFileType = body.fileType ?? body.file_type ?? null;
 
-    let finalFileData = null;
-    let finalFileName = null;
-    let finalFileType = null;
-
     if (rawFileData) {
-        finalFileData = rawFileData;
-        finalFileName = rawFileName || 'file';
-        finalFileType = rawFileType || 'application/octet-stream';
-        return { finalFileData, finalFileName, finalFileType, error: null };
+        const savedName = saveBase64ToDir(TASKS_DIR, rawFileName || 'task_file', rawFileData);
+        return {
+            finalFileData: null,
+            finalFileName: savedName,
+            finalFileType: rawFileType || guessMimeType(savedName),
+            error: null
+        };
     }
 
     if (rawFileName) {
         if (fs.existsSync(path.join(TASKS_DIR, rawFileName))) {
-            finalFileName = rawFileName;
-            finalFileType = rawFileName.toLowerCase().endsWith('.pdf')
-                ? 'application/pdf'
-                : 'application/octet-stream';
-            return { finalFileData: null, finalFileName, finalFileType, error: null };
+            return {
+                finalFileData: null,
+                finalFileName: rawFileName,
+                finalFileType: rawFileType || guessMimeType(rawFileName),
+                error: null
+            };
         }
         return {
             finalFileData: null,
@@ -1813,35 +1898,37 @@ app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
 
         const actId = Number(result.lastInsertRowid);
 
-        if ((type === 'test' || type === 'quiz') && Array.isArray(questions)) {
-            for (const q of questions) {
-                const qText = q.text || q.question_text || '';
-                const qType = q.question_type || 'choice';
-                const qOptions = qType === 'text' ? [] : (q.options || []);
-                const qCorrect =
-                    q.correct !== undefined
-                        ? q.correct
-                        : q.correct_option || 0;
-                const qCorrectText =
-                    qType === 'text' ? (q.correct_text || null) : null;
+        if ((type === 'test' || type === 'quiz') && Array.isArray(questions) && questions.length) {
+            await db.batch(
+                questions.map(q => {
+                    const qText = q.text || q.question_text || '';
+                    const qType = q.question_type || 'choice';
+                    const qOptions = qType === 'text' ? [] : (q.options || []);
+                    const qCorrect =
+                        q.correct !== undefined
+                            ? q.correct
+                            : q.correct_option || 0;
+                    const qCorrectText =
+                        qType === 'text' ? (q.correct_text || null) : null;
 
-                await db.execute({
-                    sql: `
-                        INSERT INTO activity_questions
-                            (activity_id, question_text, options_json,
-                             correct_option, question_type, correct_text)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    `,
-                    args: [
-                        actId,
-                        qText,
-                        JSON.stringify(qOptions),
-                        Number(qCorrect),
-                        qType,
-                        qCorrectText
-                    ]
-                });
-            }
+                    return {
+                        sql: `
+                            INSERT INTO activity_questions
+                                (activity_id, question_text, options_json,
+                                 correct_option, question_type, correct_text)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                        `,
+                        args: [
+                            actId,
+                            qText,
+                            JSON.stringify(qOptions),
+                            Number(qCorrect),
+                            qType,
+                            qCorrectText
+                        ]
+                    };
+                })
+            );
         }
     }
 
@@ -1896,12 +1983,12 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     const correctAnswerValue =
         type === 'custom' ? (correct_answer || null) : null;
 
-    if (fileInfo.finalFileData || fileInfo.finalFileName) {
+    if (fileInfo.finalFileName) {
         await db.execute({
             sql: `
                 UPDATE activities
                 SET course = ?, semester = ?, type = ?, title = ?,
-                    description = ?, xp = ?, file_data = ?,
+                    description = ?, xp = ?, file_data = NULL,
                     file_name = ?, file_type = ?, time_limit = ?,
                     correct_answer = ?
                 WHERE id = ?
@@ -1913,7 +2000,6 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
                 title,
                 description || '',
                 Number(xp) || 10,
-                fileInfo.finalFileData,
                 fileInfo.finalFileName,
                 fileInfo.finalFileType,
                 time_limit ? Number(time_limit) : null,
@@ -1944,16 +2030,13 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
         });
     }
 
-    await db.execute({
+    const delStmt = {
         sql: 'DELETE FROM activity_questions WHERE activity_id = ?',
         args: [id]
-    });
+    };
 
-    if (
-        (type === 'test' || type === 'quiz') &&
-        Array.isArray(questions)
-    ) {
-        for (const q of questions) {
+    if ((type === 'test' || type === 'quiz') && Array.isArray(questions) && questions.length) {
+        const insStmts = questions.map(q => {
             const qText = q.text || q.question_text || '';
             const qType = q.question_type || 'choice';
             const qOptions = qType === 'text' ? [] : (q.options || []);
@@ -1964,7 +2047,7 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
             const qCorrectText =
                 qType === 'text' ? (q.correct_text || null) : null;
 
-            await db.execute({
+            return {
                 sql: `
                     INSERT INTO activity_questions
                         (activity_id, question_text, options_json,
@@ -1979,29 +2062,24 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
                     qType,
                     qCorrectText
                 ]
-            });
-        }
+            };
+        });
+        await db.batch([delStmt, ...insStmts]);
+    } else {
+        await db.execute(delStmt);
     }
 
     res.json({ message: 'OK' });
 });
 
-// Просмотр активности преподавателем (с правильными ответами)
+// Просмотр активности преподавателем (с правильными ответами) — 1 BATCH
 app.get('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
     const id = Number(req.params.id);
     if (!id) return res.status(400).json({ message: 'Неверный ID' });
 
-    const { rows } = await db.execute({
-        sql: 'SELECT * FROM activities WHERE id = ?',
-        args: [id]
-    });
-    if (!rows[0]) return res.status(404).json({ message: 'Не найдено' });
-
-    const act = rows[0];
-    let questions = [];
-
-    if (act.type === 'test' || act.type === 'quiz') {
-        const { rows: qRows } = await db.execute({
+    const [actRes, qRes] = await db.batch([
+        { sql: 'SELECT * FROM activities WHERE id = ?', args: [id] },
+        {
             sql: `
                 SELECT id, question_text, options_json,
                        correct_option, question_type, correct_text
@@ -2010,9 +2088,16 @@ app.get('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
                 ORDER BY id ASC
             `,
             args: [id]
-        });
+        }
+    ]);
 
-        questions = qRows.map(q => ({
+    if (!actRes.rows[0]) return res.status(404).json({ message: 'Не найдено' });
+
+    const act = actRes.rows[0];
+    let questions = [];
+
+    if (act.type === 'test' || act.type === 'quiz') {
+        questions = qRes.rows.map(q => ({
             id: q.id,
             question_text: q.question_text,
             options: JSON.parse(q.options_json || '[]'),
@@ -2052,82 +2137,93 @@ app.delete('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Неверный ID' });
     }
 
-    await db.execute({
-        sql: 'DELETE FROM activity_questions WHERE activity_id = ?',
-        args: [id]
-    });
-
-    await db.execute({
-        sql: 'DELETE FROM task_photos WHERE activity_id = ?',
-        args: [id]
-    });
-
-    await db.execute({
-        sql: 'DELETE FROM completions WHERE activity_id = ?',
-        args: [id]
-    });
-
-    await db.execute({
-        sql: 'DELETE FROM activities WHERE id = ?',
-        args: [id]
-    });
+    await db.batch([
+        { sql: 'DELETE FROM activity_questions WHERE activity_id = ?', args: [id] },
+        { sql: 'DELETE FROM task_photos WHERE activity_id = ?', args: [id] },
+        { sql: 'DELETE FROM completions WHERE activity_id = ?', args: [id] },
+        { sql: 'DELETE FROM activities WHERE id = ?', args: [id] }
+    ]);
 
     res.json({ message: 'OK' });
 });
 
-// ========== ПРОВЕРКА РАБОТ ==========
+// ========== ПРОВЕРКА РАБОТ (БЕЗ N+1 И БЕЗ c.id) ==========
 app.get('/api/teacher/submissions', requireTeacher, async (req, res) => {
-    const { rows } = await db.execute({
-        sql: `
-            SELECT
-                c.id AS id,
-                c.student_id,
-                c.activity_id,
-                c.completed_at,
-                c.checked,
-                s.username,
-                a.title,
-                a.course,
-                a.semester
-            FROM completions c
-            JOIN students s ON s.id = c.student_id
-            JOIN activities a ON a.id = c.activity_id
-            WHERE a.type = 'custom'
-            ORDER BY c.completed_at DESC
-        `,
-        args: []
-    });
+    try {
+        const [compRes, photosRes] = await db.batch([
+            {
+                sql: `
+                    SELECT
+                        c.student_id,
+                        c.activity_id,
+                        c.completed_at,
+                        c.checked,
+                        s.username,
+                        a.title,
+                        a.course,
+                        a.semester
+                    FROM completions c
+                    JOIN students s ON s.id = c.student_id
+                    JOIN activities a ON a.id = c.activity_id
+                    WHERE a.type = 'custom'
+                    ORDER BY c.completed_at DESC
+                `,
+                args: []
+            },
+            {
+                sql: `
+                    SELECT tp.id, tp.student_id, tp.activity_id, tp.photo_data, tp.photo_name
+                    FROM task_photos tp
+                    JOIN activities a ON a.id = tp.activity_id
+                    WHERE a.type = 'custom'
+                `,
+                args: []
+            }
+        ]);
 
-    const result = [];
+        const photosMap = new Map();
+        for (const p of photosRes.rows) {
+            const key = `${p.student_id}:${p.activity_id}`;
+            if (!photosMap.has(key)) photosMap.set(key, []);
+            photosMap.get(key).push({
+                id: p.id,
+                photo_data: p.photo_data,
+                photo_name: p.photo_name
+            });
+        }
 
-    for (const r of rows) {
-        const { rows: photos } = await db.execute({
-            sql: `
-                SELECT id, photo_data, photo_name
-                FROM task_photos
-                WHERE student_id = ? AND activity_id = ?
-            `,
-            args: [r.student_id, r.activity_id]
-        });
+        const result = compRes.rows.map(r => ({
+            id: Number(r.student_id) * 100000 + Number(r.activity_id),
+            ...r,
+            photos: photosMap.get(`${r.student_id}:${r.activity_id}`) || []
+        }));
 
-        result.push({ ...r, photos });
+        res.json({ submissions: result });
+    } catch (err) {
+        console.error('submissions error:', err);
+        res.status(500).json({ message: 'Ошибка загрузки работ' });
     }
-
-    res.json({ submissions: result });
 });
 
-// Основной эндпоинт проверки (по id записи completion)
+// Основной эндпоинт проверки (по синтетическому id или studentId+activityId)
 app.patch('/api/teacher/submissions/:id', requireTeacher, async (req, res) => {
-    const id = Number(req.params.id);
+    const raw = Number(req.params.id);
+    let studentId = Number(req.body?.studentId);
+    let activityId = Number(req.body?.activityId);
     const checked = Number(req.body?.checked);
 
-    if (!id || ![0, 1, 2].includes(checked)) {
+    if ((!studentId || !activityId) && raw > 100000) {
+        studentId = Math.floor(raw / 100000);
+        activityId = raw % 100000;
+    }
+
+    if (!studentId || !activityId || ![0, 1, 2].includes(checked)) {
         return res.status(400).json({ message: 'Неверные данные' });
     }
 
     await db.execute({
-        sql: 'UPDATE completions SET checked = ? WHERE id = ?',
-        args: [checked, id]
+        sql: 'UPDATE completions SET checked = ? WHERE student_id = ? AND activity_id = ?',
+        args: [checked, studentId, activityId]
     });
 
     res.json({ message: 'OK' });
@@ -2138,15 +2234,16 @@ app.patch(
     '/api/teacher/completions/check',
     requireTeacher,
     async (req, res) => {
-        const { studentId, activityId, verdict } = req.body || {};
+        const { studentId, activityId, verdict, checked } = req.body || {};
 
         if (!studentId || !activityId) {
             return res.status(400).json({ message: 'Неверные данные' });
         }
 
+        const raw = verdict !== undefined ? verdict : checked;
         let value = 1;
-        if (verdict !== undefined) {
-            const v = Number(verdict);
+        if (raw !== undefined) {
+            const v = Number(raw);
             if (![0, 1, 2].includes(v)) {
                 return res.status(400).json({ message: 'Неверный вердикт' });
             }
@@ -2166,7 +2263,7 @@ app.patch(
     }
 );
 
-// ========== РЕЙТИНГ ==========
+// ========== РЕЙТИНГ (1 ЗАПРОС, БЕЗ ЦИКЛОВ) ==========
 app.get('/api/leaderboard', requireStudent, async (req, res) => {
     const { rows: stu } = await db.execute({
         sql: 'SELECT group_label FROM students WHERE id = ?',
@@ -2182,25 +2279,19 @@ app.get('/api/leaderboard', requireStudent, async (req, res) => {
             SELECT
                 s.id,
                 s.username,
-                COALESCE(SUM(c.earned_xp), 0) AS activity_xp
+                COALESCE((SELECT SUM(c.earned_xp) FROM completions c WHERE c.student_id = s.id), 0) AS activity_xp,
+                COALESCE((SELECT SUM(j.points) FROM journal_entries j WHERE j.student_id = s.id), 0) AS journal_points
             FROM students s
-            LEFT JOIN completions c ON c.student_id = s.id
             WHERE s.group_label = ?
-            GROUP BY s.id
         `,
         args: [stu[0].group_label]
     });
 
-    const leaders = [];
-    for (const r of rows) {
-        const journalPoints = await getStudentJournalPoints(r.id);
-        const linkedXP = calcLinkedXP(r.activity_xp, journalPoints);
-        leaders.push({
-            id: r.id,
-            username: r.username,
-            experience: linkedXP
-        });
-    }
+    const leaders = rows.map(r => ({
+        id: r.id,
+        username: r.username,
+        experience: calcLinkedXP(r.activity_xp, r.journal_points)
+    }));
 
     leaders.sort((a, b) => b.experience - a.experience);
     leaders.splice(10);
