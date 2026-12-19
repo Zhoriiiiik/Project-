@@ -211,6 +211,73 @@ function injectCustomStyles() {
         .submission-card-body { padding: 16px 18px; }
         .submission-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; border: 1px solid #e5e7eb; cursor: pointer; transition: transform .15s; background: #f9fafb; }
         .submission-photo:hover { transform: scale(1.03); }
+
+        /* ===== Календарь выбора дат занятий ===== */
+        .cal-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .cal-header .btn-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+        }
+        .cal-grid {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 4px;
+        }
+        .cal-weekdays { margin-bottom: 4px; }
+        .cal-weekday {
+            text-align: center;
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--mute);
+            text-transform: uppercase;
+            letter-spacing: .03em;
+            padding: 4px 0;
+        }
+        .cal-cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 38px;
+            padding: 0;
+            border-radius: 10px;
+            border: 1px solid var(--line);
+            background: #fff;
+            font-family: inherit;
+            font-weight: 600;
+            font-size: 13px;
+            color: var(--ink);
+            cursor: pointer;
+            transition: background .15s, border-color .15s, transform .1s;
+        }
+        .cal-cell:hover:not(.existing):not(.empty):not(:disabled) {
+            background: var(--lav-50);
+            border-color: var(--lav-300);
+        }
+        .cal-cell.selected {
+            background: var(--lav-500);
+            border-color: var(--lav-500);
+            color: #fff;
+            box-shadow: 0 4px 10px -4px rgba(168,85,247,.6);
+        }
+        .cal-cell.existing {
+            background: var(--cream-100);
+            border-color: var(--line);
+            color: var(--mute);
+            cursor: not-allowed;
+            opacity: .7;
+        }
+        .cal-cell.empty {
+            background: transparent;
+            border: none;
+            cursor: default;
+        }
     `;
     document.head.appendChild(style);
 }
@@ -1898,7 +1965,12 @@ function openMarkModal(studentId, studentName, lessonDate, entryId) {
                 </div>
 
                 <div class="modal-footer" style="justify-content: space-between;">
-                    <div>
+                    <div class="flex gap-2 flex-wrap">
+                        <button type="button" onclick="saveMark(${studentId}, '${lessonDate}', 'visit')"
+                                class="btn btn-secondary"
+                                title="Присутствовал — автоматически 1 балл">
+                            <i class="fas fa-user-check"></i> Присутствовал (1)
+                        </button>
                         <button type="button" onclick="saveMark(${studentId}, '${lessonDate}', 'absent')"
                                 class="btn btn-secondary"
                                 title="Отметить пропуск буквой «н»">
@@ -1970,6 +2042,9 @@ async function saveMark(studentId, lessonDate, type, pointsOverride, commentOver
     if (type === 'absent') {
         points = 0;
         comment = 'н';
+    } else if (type === 'visit') {
+        points = 1;
+        comment = null;
     }
 
     optimisticJournalCell(studentId, lessonDate, points, type === 'absent');
@@ -2008,6 +2083,7 @@ async function deleteMarkEntry(entryId, studentId) {
 
 // ---- Календарь добавления нескольких дат занятий ----
 function openAddLessonDatesModal() {
+    injectCustomStyles();
     document.getElementById('addLessonDatesModal')?.remove();
 
     const now = new Date();
