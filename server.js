@@ -299,6 +299,295 @@ async function ensureJournalTable() {
     } catch (e) {}
 }
 
+// ============ ПРЕСЕТЫ: колонка preset_key + синхронизация из presets.js ============
+async function ensurePresetColumns() {
+    try {
+        await db.execute({
+            sql: 'ALTER TABLE lectures ADD COLUMN preset_key TEXT',
+            args: []
+        });
+    } catch (e) { /* колонка уже есть */ }
+
+    try {
+        await db.execute({
+            sql: 'ALTER TABLE activities ADD COLUMN preset_key TEXT',
+            args: []
+        });
+    } catch (e) { /* колонка уже есть */ }
+
+    try {
+        await db.execute({
+            sql: 'CREATE INDEX IF NOT EXISTS idx_lectures_preset ON lectures(preset_key)',
+            args: []
+        });
+    } catch (e) {}
+    try {
+        await db.execute({
+            sql: 'CREATE INDEX IF NOT EXISTS idx_activities_preset ON activities(preset_key)',
+            args: []
+        });
+    } catch (e) {}
+}
+
+async function seedPresets() {
+    let presets;
+    try {
+        presets = require('./presets');
+    } catch (e) {
+        console.log('ℹ️ presets.js не найден — сидирование пропущено');
+        return;
+    }
+
+    const lecturesList =
+        Array.isArray(presets.lectures) ? presets.lectures : [];
+    const activitiesList =
+        Array.isArray(presets.activities) ? presets.activities : [];
+
+    let added = 0;
+    let updated = 0;
+    let warned = 0;
+
+    // ----- ЛЕКЦИИ -----
+    for (const lec of lecturesList) {
+        if (!lec.key || !lec.title) {
+            console.warn('⚠️ Пропущена лекция без key/title:', lec.title);
+            warned++;
+            continue;
+        }
+
+        const groups =
+            Array.isArray(lec.groups) && lec.groups.length
+                ? lec.groups
+                : ['3-1'];
+
+        for (const group of groups) {
+            const [c, s] = String(group).split('-').map(Number);
+            if (![3, 4].includes(c) || ![1, 2].includes(s)) {
+                console.warn(`⚠️ Лекция ${lec.key}: неверная группа ${group}`);
+                warned++;
+                continue;
+            }
+            if (c === 4 && s !== 1) {
+                console.warn(`⚠️ Лекция ${lec.key}: 4 курс — только 1 семестр, пропускаю ${group}`);
+                warned++;
+                continue;
+            }
+
+            let fileName = lec.file_name || null;
+            if (fileName && !fs.existsSync(path.join(LECTURES_DIR, fileName))) {
+                console.warn(`⚠️ lectures/${fileName} не найден (лекция ${lec.key})`);
+                fileName = null;
+                warned++;
+            }
+
+            const presetKey = `${lec.key}_${group}`;
+            const fileType = fileName ? guessMimeType(fileName) : null;
+
+            const { rows } = await db.execute({
+                sql: 'SELECT id FROM lectures WHERE preset_key = ?',
+                args: [presetKey]
+            });
+
+            if (rows.length) {
+                await db.execute({
+                    sql: `
+                        UPDATE lectures
+                        SET course = ?, semester = ?, title = ?, content = ?,
+                            file_name = ?, file_type = ?,
+                            is_visible = 1
+                        WHERE preset_key = ?
+                    `,
+                    args: [
+                        c,
+                        s,
+                        String(lec.title).trim(),
+                        lec.content || '',
+                        fileName,
+                        fileType,
+                        presetKey
+                    ]
+                });
+                updated++;
+            } else {
+                await db.execute({
+                    sql: `
+                        INSERT INTO lectures
+                            (course, semester, title, content,
+                             file_name, file_type, is_visible, preset_key)
+                        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                    `,
+                    args: [
+                        c,
+                        s,
+                        String(lec.title).trim(),
+                        lec.content || '',
+                        fileName,
+                        fileType,
+                        presetKey
+                    ]
+                });
+                added++;
+            }
+        }
+    }
+
+    // ----- АКТИВНОСТИ -----
+    for (const act of activitiesList) {
+        if (!act.key || !act.title) {
+            console.warn('⚠️ Пропущена активность без key/title:', act.title);
+            warned++;
+            continue;
+        }
+        if (!ACTIVITY_TYPES.includes(act.type)) {
+            console.warn(`⚠️ ${act.key}: неверный тип ${act.type}`);
+            warned++;
+            continue;
+        }
+
+        const groups =
+            Array.isArray(act.groups) && act.groups.length
+                ? act.groups
+                : ['3-1'];
+
+        for (const group of groups) {
+            const [c, s] = String(group).split('-').map(Number);
+            if (![3, 4].includes(c) || ![1, 2].includes(s)) {
+                console.warn(`⚠️ Активность ${act.key}: неверная группа ${group}`);
+                warned++;
+                continue;
+            }
+            if (c === 4 && s !== 1) {
+                console.warn(`⚠️ Активность ${act.key}: 4 курс — только 1 семестр, пропускаю ${group}`);
+                warned++;
+                continue;
+            }
+            if (act.type === 'cipher' && !(c === 3 && s === 1)) {
+                console.warn(`⚠️ ${act.key} (cipher) — только для 3-1, пропускаю ${group}`);
+                warned++;
+                continue;
+            }
+
+            let fileName = act.file_name || null;
+            if (fileName && !fs.existsSync(path.join(TASKS_DIR, fileName))) {
+                console.warn(`⚠️ tasks/${fileName} не найден (активность ${act.key})`);
+                fileName = null;
+                warned++;
+            }
+
+            const presetKey = `${act.key}_${group}`;
+            const fileType = fileName ? guessMimeType(fileName) : null;
+            const correctAnswer =
+                act.type === 'custom' ? (act.correct_answer || null) : null;
+            const timeLimit =
+                act.type === 'quiz' && act.time_limit
+                    ? Number(act.time_limit)
+                    : null;
+
+            const { rows } = await db.execute({
+                sql: 'SELECT id FROM activities WHERE preset_key = ?',
+                args: [presetKey]
+            });
+
+            let actId;
+            if (rows.length) {
+                actId = Number(rows[0].id);
+                await db.execute({
+                    sql: `
+                        UPDATE activities
+                        SET course = ?, semester = ?, type = ?, title = ?,
+                            description = ?, xp = ?,
+                            file_name = ?, file_type = ?,
+                            correct_answer = ?, time_limit = ?,
+                            is_visible = 1, is_deleted = 0
+                        WHERE id = ?
+                    `,
+                    args: [
+                        c,
+                        s,
+                        act.type,
+                        String(act.title).trim(),
+                        act.description || '',
+                        Number(act.xp) || 10,
+                        fileName,
+                        fileType,
+                        correctAnswer,
+                        timeLimit,
+                        actId
+                    ]
+                });
+                updated++;
+            } else {
+                const result = await db.execute({
+                    sql: `
+                        INSERT INTO activities
+                            (course, semester, type, title, description, xp,
+                             file_name, file_type, is_visible,
+                             correct_answer, time_limit, preset_key)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+                    `,
+                    args: [
+                        c,
+                        s,
+                        act.type,
+                        String(act.title).trim(),
+                        act.description || '',
+                        Number(act.xp) || 10,
+                        fileName,
+                        fileType,
+                        correctAnswer,
+                        timeLimit,
+                        presetKey
+                    ]
+                });
+                actId = Number(result.lastInsertRowid);
+                added++;
+            }
+
+            // Вопросы переписываем целиком
+            await db.execute({
+                sql: 'DELETE FROM activity_questions WHERE activity_id = ?',
+                args: [actId]
+            });
+
+            if (
+                (act.type === 'test' || act.type === 'quiz') &&
+                Array.isArray(act.questions)
+            ) {
+                for (const q of act.questions) {
+                    const qType = q.question_type || 'choice';
+                    const qOptions =
+                        qType === 'text' ? [] : (q.options || []);
+                    const qCorrect =
+                        qType === 'text' ? 0 : Number(q.correct || 0);
+                    const qCorrectText =
+                        qType === 'text' ? (q.correct_text || '') : null;
+
+                    await db.execute({
+                        sql: `
+                            INSERT INTO activity_questions
+                                (activity_id, question_text, options_json,
+                                 correct_option, question_type, correct_text)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                        `,
+                        args: [
+                            actId,
+                            q.text || q.question_text || '',
+                            JSON.stringify(qOptions),
+                            qCorrect,
+                            qType,
+                            qCorrectText
+                        ]
+                    });
+                }
+            }
+        }
+    }
+
+    console.log(
+        `✅ Пресеты: +${added} новых, ~${updated} обновлено, ⚠️ ${warned} предупреждений`
+    );
+}
+
 setInterval(async () => {
     try {
         await db.execute({
@@ -1187,7 +1476,8 @@ app.get(
             SELECT
                 id, course, semester, title, content,
                 file_name, file_type, is_visible,
-                CASE WHEN file_name IS NOT NULL AND file_name != '' THEN 1 ELSE 0 END AS has_file
+                CASE WHEN file_name IS NOT NULL AND file_name != '' THEN 1 ELSE 0 END AS has_file,
+                CASE WHEN preset_key IS NOT NULL AND preset_key != '' THEN 1 ELSE 0 END AS is_preset
             FROM lectures
         `;
 
@@ -1341,6 +1631,16 @@ app.put('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Неверный ID' });
     }
 
+    const { rows: presetRows } = await db.execute({
+        sql: 'SELECT preset_key FROM lectures WHERE id = ?',
+        args: [id]
+    });
+    if (presetRows[0] && presetRows[0].preset_key) {
+        return res
+            .status(403)
+            .json({ message: 'Лекция задана в presets.js — редактировать нельзя' });
+    }
+
     if (!title || !String(title).trim()) {
         return res.status(400).json({ message: 'Название обязательно' });
     }
@@ -1409,6 +1709,16 @@ app.delete('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Неверный ID' });
     }
 
+    const { rows: presetRows } = await db.execute({
+        sql: 'SELECT preset_key FROM lectures WHERE id = ?',
+        args: [id]
+    });
+    if (presetRows[0] && presetRows[0].preset_key) {
+        return res
+            .status(403)
+            .json({ message: 'Лекция задана в presets.js — удалить нельзя' });
+    }
+
     await db.execute({
         sql: 'DELETE FROM lectures WHERE id = ?',
         args: [id]
@@ -1430,7 +1740,8 @@ app.get(
                 a.description, a.xp, a.file_name, a.file_type,
                 a.is_visible, a.is_deleted, a.time_limit,
                 a.correct_answer,
-                CASE WHEN c.student_id IS NOT NULL THEN 1 ELSE 0 END AS completed
+                CASE WHEN c.student_id IS NOT NULL THEN 1 ELSE 0 END AS completed,
+                CASE WHEN a.preset_key IS NOT NULL AND a.preset_key != '' THEN 1 ELSE 0 END AS is_preset
             FROM activities a
             LEFT JOIN completions c
                 ON a.id = c.activity_id AND c.student_id = ?
@@ -1956,6 +2267,16 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Неверный ID' });
     }
 
+    const { rows: presetRows } = await db.execute({
+        sql: 'SELECT preset_key FROM activities WHERE id = ?',
+        args: [id]
+    });
+    if (presetRows[0] && presetRows[0].preset_key) {
+        return res
+            .status(403)
+            .json({ message: 'Активность задана в presets.js — редактировать нельзя' });
+    }
+
     if (![3, 4].includes(c) || ![1, 2].includes(s)) {
         return res.status(400).json({ message: 'Неверный курс/семестр' });
     }
@@ -2134,6 +2455,16 @@ app.delete('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
 
     if (!id) {
         return res.status(400).json({ message: 'Неверный ID' });
+    }
+
+    const { rows: presetRows } = await db.execute({
+        sql: 'SELECT preset_key FROM activities WHERE id = ?',
+        args: [id]
+    });
+    if (presetRows[0] && presetRows[0].preset_key) {
+        return res
+            .status(403)
+            .json({ message: 'Активность задана в presets.js — удалить нельзя' });
     }
 
     await db.batch([
@@ -2320,6 +2651,8 @@ app.use((err, req, res, next) => {
         await teacherDbReady;
         await ensureTeacherExists();
         await ensureJournalTable();
+        await ensurePresetColumns();
+        await seedPresets();
 
         app.listen(port, '0.0.0.0', () =>
             console.log(`🚀 http://localhost:${port}`)

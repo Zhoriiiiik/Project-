@@ -600,6 +600,7 @@ function renderTeacherMaterialsContent() {
 
 function renderTeacherLectureItem(l) {
     const isVisible = Number(l.is_visible) === 1;
+    const isPreset = Number(l.is_preset) === 1;
     const fIcon = l.file_name
         ? getFileIcon(l.file_name)
         : { icon: 'fa-file-alt', color: 'text-mute' };
@@ -614,11 +615,15 @@ function renderTeacherLectureItem(l) {
                 <div class="font-semibold text-sm text-ink truncate">
                     ${escapeHtml(l.title)}
                 </div>
-                <div class="text-xs text-mute flex items-center gap-2 mt-1">
+                <div class="text-xs text-mute flex items-center gap-2 mt-1 flex-wrap">
                     <span class="chip" style="padding: 2px 8px; font-size: 10px;">
                         ${Number(l.course)}.${Number(l.semester)}
                     </span>
                     ${!isVisible ? '<span class="badge badge-neutral">Скрыто</span>' : ''}
+                    ${isPreset ? `
+                        <span class="badge badge-lav" title="Задано в presets.js">
+                            <i class="fas fa-code"></i> пресет
+                        </span>` : ''}
                 </div>
             </div>
 
@@ -627,27 +632,30 @@ function renderTeacherLectureItem(l) {
                 <i class="fas fa-book-open"></i>
             </button>
 
-            <button onclick="toggleLectureVisibility(${l.id}, ${isVisible ? 0 : 1})"
-                    class="btn-icon" title="${isVisible ? 'Скрыть' : 'Показать'}">
-                <i class="fas fa-${isVisible ? 'eye' : 'eye-slash'}"></i>
-            </button>
+            ${isPreset ? '' : `
+                <button onclick="toggleLectureVisibility(${l.id}, ${isVisible ? 0 : 1})"
+                        class="btn-icon" title="${isVisible ? 'Скрыть' : 'Показать'}">
+                    <i class="fas fa-${isVisible ? 'eye' : 'eye-slash'}"></i>
+                </button>
 
-            <button onclick="openEditLectureModal(${l.id})"
-                    class="btn-icon" title="Редактировать">
-                <i class="fas fa-edit"></i>
-            </button>
+                <button onclick="openEditLectureModal(${l.id})"
+                        class="btn-icon" title="Редактировать">
+                    <i class="fas fa-edit"></i>
+                </button>
 
-            <button onclick="deleteLecture(${l.id})"
-                    class="btn-icon" title="Удалить"
-                    style="color:var(--coral-500);">
-                <i class="fas fa-trash"></i>
-            </button>
+                <button onclick="deleteLecture(${l.id})"
+                        class="btn-icon" title="Удалить"
+                        style="color:var(--coral-500);">
+                    <i class="fas fa-trash"></i>
+                </button>
+            `}
         </div>
     `;
 }
 
 function renderTeacherActivityItem(a) {
     const isVisible = Number(a.is_visible) === 1;
+    const isPreset = Number(a.is_preset) === 1;
     const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
 
     return `
@@ -668,6 +676,10 @@ function renderTeacherActivityItem(a) {
                         <i class="fas fa-star"></i> ${a.xp || 10} XP
                     </span>
                     ${!isVisible ? '<span class="badge badge-neutral">Скрыто</span>' : ''}
+                    ${isPreset ? `
+                        <span class="badge badge-lav" title="Задано в presets.js">
+                            <i class="fas fa-code"></i> пресет
+                        </span>` : ''}
                 </div>
             </div>
 
@@ -676,21 +688,23 @@ function renderTeacherActivityItem(a) {
                 <i class="fas fa-search"></i>
             </button>
 
-            <button onclick="toggleActivityVisibility(${a.id}, ${isVisible ? 0 : 1})"
-                    class="btn-icon" title="${isVisible ? 'Скрыть' : 'Показать'}">
-                <i class="fas fa-${isVisible ? 'eye' : 'eye-slash'}"></i>
-            </button>
+            ${isPreset ? '' : `
+                <button onclick="toggleActivityVisibility(${a.id}, ${isVisible ? 0 : 1})"
+                        class="btn-icon" title="${isVisible ? 'Скрыть' : 'Показать'}">
+                    <i class="fas fa-${isVisible ? 'eye' : 'eye-slash'}"></i>
+                </button>
 
-            <button onclick="openEditActivityModal(${a.id})"
-                    class="btn-icon" title="Редактировать">
-                <i class="fas fa-edit"></i>
-            </button>
+                <button onclick="openEditActivityModal(${a.id})"
+                        class="btn-icon" title="Редактировать">
+                    <i class="fas fa-edit"></i>
+                </button>
 
-            <button onclick="deleteActivity(${a.id})"
-                    class="btn-icon" title="Удалить"
-                    style="color:var(--coral-500);">
-                <i class="fas fa-trash"></i>
-            </button>
+                <button onclick="deleteActivity(${a.id})"
+                        class="btn-icon" title="Удалить"
+                        style="color:var(--coral-500);">
+                    <i class="fas fa-trash"></i>
+                </button>
+            `}
         </div>
     `;
 }
