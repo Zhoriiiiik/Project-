@@ -221,6 +221,44 @@ function calcGrade(points) {
     return Math.min(10, Math.floor(p / 10));
 }
 
+// ============ ПЕРЕМЕШИВАНИЕ: вопросы — случайно, варианты — детерминированно ============
+// Fisher–Yates для перемешивания вопросов
+function shuffleArray(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+}
+
+// Детерминированное перемешивание вариантов ответа.
+// Один и тот же (questionId, userId) → один и тот же порядок.
+// Возвращает массив исходных индексов в новом порядке:
+// order[k] = исходный индекс варианта, стоящего на позиции k.
+function shuffledIndices(length, seed) {
+    const idx = Array.from({ length }, (_, i) => i);
+    if (length <= 1) return idx;
+
+    let s = (Number(seed) || 1) & 0x7fffffff;
+    if (s === 0) s = 1;
+
+    const rand = () => {
+        s = (s * 1103515245 + 12345) & 0x7fffffff;
+        return s / 0x7fffffff;
+    };
+
+    for (let i = idx.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [idx[i], idx[j]] = [idx[j], idx[i]];
+    }
+    return idx;
+}
+
+function optionsSeed(questionId, userId) {
+    return (Number(questionId) * 2654435761 + Number(userId) * 40503) & 0x7fffffff;
+}
+
 async function getStudentActivityXP(studentId) {
     const { rows } = await db.execute({
         sql: 'SELECT COALESCE(SUM(earned_xp), 0) AS xp FROM completions WHERE student_id = ?',
@@ -1870,14 +1908,28 @@ app.get('/api/activities/:id', requireStudent, async (req, res) => {
             args: [act.id]
         });
 
-        questions = qRows.map(r => ({
-            id: r.id,
-            text: r.question_text,
-            options: JSON.parse(r.options_json || '[]'),
-            question_type: r.question_type || 'choice'
-        }));
+        questions = qRows.map(r => {
+            const opts = JSON.parse(r.options_json || '[]');
+            const qType = r.question_type || 'choice';
+            let outOpts = opts;
 
-        questions.sort(() => Math.random() - 0.5);
+            if (qType === 'choice' && opts.length > 1) {
+                const order = shuffledIndices(
+                    opts.length,
+                    optionsSeed(r.id, req.userId)
+                );
+                outOpts = order.map(i => opts[i]);
+            }
+
+            return {
+                id: r.id,
+                text: r.question_text,
+                options: outOpts,
+                question_type: qType
+            };
+        });
+
+        questions = shuffleArray(questions);
     }
 
     const { correct_answer, ...actRest } = act;
@@ -1961,7 +2013,8 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
                     id,
                     correct_option,
                     question_type,
-                    correct_text
+                    correct_text,
+                    options_json
                 FROM activity_questions
                 WHERE activity_id = ?
             `,
@@ -1986,7 +2039,22 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
                     correctCount++;
                 }
             } else {
-                if (Number(ans.answer) === Number(q.correct_option)) {
+                // Варианты были перемешаны детерминированно по (q.id, userId).
+                // Восстанавливаем ту же перестановку и находим, на какой позиции
+                // в перемешанном массиве стоит правильный вариант.
+                const opts = JSON.parse(q.options_json || '[]');
+                const correctIdx = Number(q.correct_option);
+                let expectedIdx = correctIdx;
+
+                if (opts.length > 1) {
+                    const order = shuffledIndices(
+                        opts.length,
+                        optionsSeed(q.id, req.userId)
+                    );
+                    expectedIdx = order.indexOf(correctIdx);
+                }
+
+                if (Number(ans.answer) === expectedIdx) {
                     correctCount++;
                 }
             }
