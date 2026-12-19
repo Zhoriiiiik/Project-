@@ -1412,6 +1412,22 @@ function renderTeacherSubmissions() {
     `;
 }
 
+function buildSubmissionVerdictHtml(checked, earnedXP) {
+    if (checked === 1) {
+        return `<span class="badge badge-mint" style="padding: 6px 12px; font-size: 13px;">
+            <i class="fas fa-check"></i> Верно · +${Number(earnedXP) || 0} XP
+        </span>`;
+    }
+    if (checked === 2) {
+        return `<span class="badge badge-coral" style="padding: 6px 12px; font-size: 13px;">
+            <i class="fas fa-times"></i> Неверно · 0 XP
+        </span>`;
+    }
+    return `<span class="badge badge-neutral" style="padding: 6px 12px; font-size: 13px;">
+        <i class="fas fa-clock"></i> Ожидает проверки
+    </span>`;
+}
+
 async function loadSubmissions() {
     injectCustomStyles();
     const container = document.getElementById('submissionsList');
@@ -1442,6 +1458,7 @@ async function loadSubmissions() {
         const checked = Number(s.checked) || 0;
         const isCorrect = checked === 1;
         const isIncorrect = checked === 2;
+        const earnedXP = Number(s.earned_xp) || 0;
 
         const correctBtnStyle = isCorrect
             ? 'background:#10b981 !important; color:#fff !important; border:1px solid #10b981 !important; box-shadow:0 4px 12px rgba(16,185,129,.35); font-weight:700;'
@@ -1466,12 +1483,14 @@ async function loadSubmissions() {
                 : '');
 
         const dateStr = s.completed_at || s.created_at || '';
+        const verdictHtml = buildSubmissionVerdictHtml(checked, earnedXP);
 
         return `
             <div class="submission-card" data-submission-id="${s.id || ''}" data-student-id="${s.student_id}" data-activity-id="${s.activity_id}">
                 <div class="submission-card-header">
                     <div class="min-w-0">
                         <div class="font-bold text-ink truncate">${escapeHtml(s.username || s.student_name || 'Студент')}</div>
+                        <div class="text-xs text-mute truncate">${escapeHtml(s.title || 'Задача')}</div>
                         <div class="text-xs text-mute truncate">${escapeHtml(formatDate(dateStr))}</div>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
@@ -1495,9 +1514,28 @@ async function loadSubmissions() {
                         </button>
                     </div>
                 </div>
-                <div class="submission-card-body">
-                    <div class="flex flex-wrap gap-3 items-start">
-                        ${photosHtml || '<span class="text-xs text-mute">Фото отсутствует</span>'}
+                <div class="submission-card-body space-y-4">
+                    <div class="js-sub-verdict">${verdictHtml}</div>
+
+                    <div>
+                        <div class="text-xs uppercase font-bold text-mute mb-2">Ответ студента</div>
+                        <div class="p-3 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
+                            <div class="font-bold text-ink whitespace-pre-wrap break-words">${escapeHtml(s.answer_text || '—')}</div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="text-xs uppercase font-bold text-mute mb-2">Пояснение решения</div>
+                        <div class="p-3 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
+                            <div class="text-ink whitespace-pre-wrap break-words" style="font-size: 14px;">${escapeHtml(s.explanation || 'Без пояснения')}</div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="text-xs uppercase font-bold text-mute mb-2">Фото решения</div>
+                        <div class="flex flex-wrap gap-3 items-start">
+                            ${photosHtml || '<span class="text-xs text-mute">Фото отсутствует</span>'}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1506,19 +1544,6 @@ async function loadSubmissions() {
 }
 
 async function checkSubmission(rowId, studentId, activityId, checkedValue) {
-    const card = document.querySelector(`.submission-card[data-student-id="${studentId}"][data-activity-id="${activityId}"]`);
-    if (card) {
-        const btnOk = card.querySelector('.js-sub-correct');
-        const btnFail = card.querySelector('.js-sub-incorrect');
-
-        const greenStyle = 'background:#10b981 !important; color:#fff !important; border:1px solid #10b981 !important; box-shadow:0 4px 12px rgba(16,185,129,.35); font-weight:700;';
-        const redStyle = 'background:#ef4444 !important; color:#fff !important; border:1px solid #ef4444 !important; box-shadow:0 4px 12px rgba(239,68,68,.35); font-weight:700;';
-        const whiteStyle = 'background:#fff; color:#1f2937; border:1px solid #e5e7eb;';
-
-        if (btnOk) btnOk.setAttribute('style', checkedValue === 1 ? greenStyle : whiteStyle);
-        if (btnFail) btnFail.setAttribute('style', checkedValue === 2 ? redStyle : whiteStyle);
-    }
-
     let res = await api('/api/teacher/completions/check', {
         method: 'PATCH',
         body: JSON.stringify({ studentId, activityId, verdict: checkedValue, checked: checkedValue })
@@ -1537,8 +1562,31 @@ async function checkSubmission(rowId, studentId, activityId, checkedValue) {
         return;
     }
 
+    const earnedXP = Number(res.data?.earned_xp) || 0;
+
     const item = _submissions.find(s => Number(s.student_id) === Number(studentId) && Number(s.activity_id) === Number(activityId));
-    if (item) item.checked = checkedValue;
+    if (item) {
+        item.checked = checkedValue;
+        item.earned_xp = earnedXP;
+    }
+
+    const card = document.querySelector(`.submission-card[data-student-id="${studentId}"][data-activity-id="${activityId}"]`);
+    if (!card) return;
+
+    const btnOk = card.querySelector('.js-sub-correct');
+    const btnFail = card.querySelector('.js-sub-incorrect');
+
+    const greenStyle = 'background:#10b981 !important; color:#fff !important; border:1px solid #10b981 !important; box-shadow:0 4px 12px rgba(16,185,129,.35); font-weight:700;';
+    const redStyle = 'background:#ef4444 !important; color:#fff !important; border:1px solid #ef4444 !important; box-shadow:0 4px 12px rgba(239,68,68,.35); font-weight:700;';
+    const whiteStyle = 'background:#fff; color:#1f2937; border:1px solid #e5e7eb;';
+
+    if (btnOk) btnOk.setAttribute('style', checkedValue === 1 ? greenStyle : whiteStyle);
+    if (btnFail) btnFail.setAttribute('style', checkedValue === 2 ? redStyle : whiteStyle);
+
+    const verdictEl = card.querySelector('.js-sub-verdict');
+    if (verdictEl) {
+        verdictEl.innerHTML = buildSubmissionVerdictHtml(checkedValue, earnedXP);
+    }
 }
 
 // ============ ЗАПУСК ПРИЛОЖЕНИЯ ============

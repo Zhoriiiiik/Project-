@@ -54,6 +54,9 @@ let _calViewYear = new Date().getFullYear();
 let _calViewMonth = new Date().getMonth();
 let _calSelectedDates = new Set();
 
+// Текущая загруженная активность (для retry тестов без перезапроса)
+let _currentActivityData = null;
+
 // ============ ВСПОМОГАТЕЛЬНЫЕ ============
 function escapeHtml(str) {
     if (!str) return '';
@@ -635,6 +638,18 @@ function renderProfilePage() {
             <div class="panel mt-6">
                 <div class="panel-header">
                     <h3 class="flex items-center gap-2" style="margin:0;">
+                        <i class="fas fa-bolt" style="color: var(--rose-400);"></i>
+                        Опыт — за что начислялся
+                    </h3>
+                </div>
+                <div class="panel-body" id="studentXpHistory">
+                    <div class="skeleton skeleton-line" style="width:50%;"></div>
+                </div>
+            </div>
+
+            <div class="panel mt-6">
+                <div class="panel-header">
+                    <h3 class="flex items-center gap-2" style="margin:0;">
                         <i class="fas fa-clipboard-list" style="color: var(--rose-400);"></i>
                         Журнал (баллы и оценка)
                     </h3>
@@ -670,7 +685,70 @@ async function loadProfile() {
         if (xpBarEl) xpBarEl.style.width = `${progress}%`;
         if (xpTextEl) xpTextEl.textContent = `${state.experience} / 500 XP до следующего уровня`;
     }
+    await loadXpHistory();
     await loadStudentJournal();
+}
+
+async function loadXpHistory() {
+    const c = document.getElementById('studentXpHistory');
+    if (!c) return;
+
+    const { ok, data } = await api('/api/profile/xp-history');
+    if (!ok) {
+        c.innerHTML = '<div class="text-mute">Не удалось загрузить историю опыта</div>';
+        return;
+    }
+
+    const items = data.items || [];
+    if (!items.length) {
+        c.innerHTML = '<div class="text-mute">Пока нет начислений опыта</div>';
+        return;
+    }
+
+    c.innerHTML = `
+        <div class="overflow-x-auto">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Активность</th>
+                        <th>Тип</th>
+                        <th>Опыт</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${items.map(it => {
+                        const cfg = TYPE_CONFIG[it.type] || TYPE_CONFIG.custom;
+                        let statusBadge;
+                        if (it.status === 'completed') {
+                            statusBadge = `<span class="badge badge-mint"><i class="fas fa-check"></i> Пройдено</span>`;
+                        } else if (it.status === 'pending') {
+                            statusBadge = `<span class="badge badge-neutral"><i class="fas fa-clock"></i> На проверке</span>`;
+                        } else {
+                            statusBadge = `<span class="badge badge-coral"><i class="fas fa-times"></i> Не зачтено</span>`;
+                        }
+                        let xpCell;
+                        if (it.status === 'completed' && it.earned_xp > 0) {
+                            xpCell = `<span class="badge badge-rose"><i class="fas fa-star"></i> +${it.earned_xp} XP</span>`;
+                        } else if (it.status === 'pending') {
+                            xpCell = '<span class="text-xs text-mute">ожидает проверки</span>';
+                        } else {
+                            xpCell = '<span class="text-xs text-mute">0 XP</span>';
+                        }
+                        return `
+                            <tr>
+                                <td class="text-xs text-mute">${escapeHtml(formatDate(it.completed_at))}</td>
+                                <td class="font-semibold text-ink">${escapeHtml(it.title)}</td>
+                                <td class="text-xs text-mute">${cfg.label}</td>
+                                <td>${xpCell}</td>
+                                <td>${statusBadge}</td>
+                            </tr>`;
+                    }).join('')}
+                </tbody>
+            </table>
+        </div>
+    `;
 }
 
 async function loadStudentJournal() {
@@ -1034,7 +1112,29 @@ function renderActivityGrid() {
     grid.innerHTML = filtered.map(a => {
         const cfg = TYPE_CONFIG[a.type] || TYPE_CONFIG.custom;
         const fileIcon = getFileIcon(a.file_name);
-        const isCompleted = Number(a.completed) === 1;
+        const status = a.status;
+
+        let statusIcon = '';
+        let statusLabel = '';
+        if (status === 'completed') {
+            statusIcon = `
+                <div class="w-6 h-6 rounded-full bg-white flex items-center justify-center shadow-sm" title="Пройдено">
+                    <i class="fas fa-check text-xs" style="color:var(--mint-500);"></i>
+                </div>`;
+            statusLabel = '<span class="badge badge-mint" style="font-size:9px; padding:1px 6px;"><i class="fas fa-check"></i> Пройдено</span>';
+        } else if (status === 'pending') {
+            statusIcon = `
+                <div class="w-6 h-6 rounded-full bg-white flex items-center justify-center shadow-sm" title="На проверке">
+                    <i class="fas fa-clock text-xs" style="color:var(--peach-500);"></i>
+                </div>`;
+            statusLabel = '<span class="badge badge-neutral" style="font-size:9px; padding:1px 6px;"><i class="fas fa-clock"></i> На проверке</span>';
+        } else if (status === 'failed') {
+            statusIcon = `
+                <div class="w-6 h-6 rounded-full bg-white flex items-center justify-center shadow-sm" title="Не зачтено">
+                    <i class="fas fa-times text-xs" style="color:var(--coral-500);"></i>
+                </div>`;
+            statusLabel = '<span class="badge badge-coral" style="font-size:9px; padding:1px 6px;"><i class="fas fa-times"></i> Не зачтено</span>';
+        }
 
         return `
             <button onclick="navigate('activity', {id: ${a.id}})"
@@ -1045,10 +1145,7 @@ function renderActivityGrid() {
                     </div>
                     <div class="flex items-center gap-1">
                         ${fileIcon ? `<div class="text-xl ${fileIcon.color}"><i class="fas ${fileIcon.icon}"></i></div>` : ''}
-                        ${isCompleted ? `
-                        <div class="w-6 h-6 rounded-full bg-white flex items-center justify-center shadow-sm">
-                            <i class="fas fa-check text-xs" style="color:var(--mint-500);"></i>
-                        </div>` : ''}
+                        ${statusIcon}
                     </div>
                 </div>
 
@@ -1057,8 +1154,11 @@ function renderActivityGrid() {
                     <h3 class="font-bold text-ink text-sm mt-1 line-clamp-2 leading-snug" style="margin:0;">
                         ${escapeHtml(a.title)}
                     </h3>
-                    <div class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold bg-white/80 rounded-full px-2 py-1 text-ink">
-                        <i class="fas fa-star text-peach-400"></i> ${a.xp || 10} XP
+                    <div class="mt-2 flex items-center gap-1.5 flex-wrap">
+                        <div class="inline-flex items-center gap-1 text-[11px] font-bold bg-white/80 rounded-full px-2 py-1 text-ink">
+                            <i class="fas fa-star text-peach-400"></i> ${a.xp || 10} XP
+                        </div>
+                        ${statusLabel}
                     </div>
                 </div>
             </button>
@@ -1102,6 +1202,8 @@ async function loadActivity() {
             </div>`;
         return;
     }
+
+    _currentActivityData = data;
 
     const cfg = TYPE_CONFIG[data.type] || TYPE_CONFIG.custom;
     const fileIcon = data.file_name ? getFileIcon(data.file_name) : null;
@@ -1160,7 +1262,7 @@ async function loadActivity() {
                     <i class="fas fa-camera" style="color:var(--rose-400);"></i> Фото решения
                 </h3>
                 <div id="photosList" class="flex flex-wrap gap-2 mb-2"></div>
-                <div class="text-sm text-mute">Фото можно прикрепить при отправке ответа.</div>
+                <div class="text-sm text-mute">Прикрепите фото решения при отправке задачи.</div>
             </div>`;
     }
 
@@ -1195,7 +1297,7 @@ async function loadActivity() {
                     </label>`).join('');
             }
             return `
-                <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
+                <div class="p-4 rounded-xl" data-test-qid="${q.id}" style="background:var(--cream-50); border:1px solid var(--line);">
                     <div class="font-bold text-ink mb-3 text-lg">
                         <span class="chip" style="margin-right:8px;">#${i + 1}</span> ${escapeHtml(q.text)}
                     </div>
@@ -1205,12 +1307,7 @@ async function loadActivity() {
 
         actionHtml = `
             ${alreadyNote}
-            <div class="flex justify-end mb-2">
-                <button onclick="toggleTestFullscreen()" class="btn btn-secondary btn-sm">
-                    <i class="fas fa-expand"></i> На весь экран
-                </button>
-            </div>
-            <div id="testFullscreenContainer" class="bg-white rounded-xl p-4">
+            <div>
                 ${timerHtml}
                 <div class="space-y-4" id="testQuestions">${questionsHtml}</div>
             </div>
@@ -1218,26 +1315,53 @@ async function loadActivity() {
                 <i class="fas fa-paper-plane"></i> Отправить ответы
             </button>
             <div id="testResult" class="mt-4"></div>`;
-    } else if (data.completed) {
+    } else if (data.status === 'completed') {
         actionHtml = `
             <div class="flex items-center gap-3 font-bold text-lg p-4 rounded-2xl"
                  style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
                 <i class="fas fa-check-circle text-2xl"></i>
                 Задача решена
             </div>`;
-    } else if (isCustom) {
+    } else if (data.status === 'pending') {
         actionHtml = `
+            <div class="p-5 rounded-2xl"
+                 style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
+                <div class="flex items-center gap-2 font-bold text-lg mb-2">
+                    <i class="fas fa-clock"></i> Отправлено на проверку преподавателю
+                </div>
+                <div class="text-sm">Ответ: <b>${escapeHtml(data.answer_text || '—')}</b></div>
+                ${data.explanation ? `<div class="text-sm mt-1">Пояснение: ${escapeHtml(data.explanation)}</div>` : ''}
+                <div class="text-sm mt-2 text-mute">Опыт будет начислен после проверки.</div>
+            </div>`;
+    } else if (isCustom) {
+        const failedNote = data.status === 'failed'
+            ? `<div class="mb-4 p-3 rounded-xl text-sm"
+                    style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
+                   <i class="fas fa-times-circle mr-1"></i>
+                   Преподаватель не зачёл предыдущую попытку. Попробуйте ещё раз.
+               </div>` : '';
+        const prevAnswer = data.answer_text || '';
+        const prevExplanation = data.explanation || '';
+        actionHtml = `
+            ${failedNote}
             <div class="form-group">
                 <label class="form-label">Введите ответ:</label>
-                <input type="text" id="customAnswerInput" class="form-input" placeholder="Ваш ответ" />
+                <input type="text" id="customAnswerInput" class="form-input" placeholder="Ваш ответ" value="${escapeHtml(prevAnswer)}" />
             </div>
             <div class="form-group">
-                <label class="form-label">Фото решения (необязательно):</label>
+                <label class="form-label">Пояснение решения (текст):</label>
+                <textarea id="customExplanationInput" class="form-textarea" rows="4" placeholder="Опишите, как вы решали задачу">${escapeHtml(prevExplanation)}</textarea>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Фото решения:</label>
                 <input type="file" id="taskPhotoInput" accept="image/*" multiple
                        class="form-input" style="padding: 8px 12px; font-size: 13px;" />
+                <div class="text-xs text-mute mt-1">
+                    <i class="fas fa-info-circle"></i> Обязательно прикрепите фото решения <b>или</b> напишите пояснение — хотя бы одно из двух.
+                </div>
             </div>
             <button onclick="submitCustomTask()" class="btn btn-primary btn-lg btn-block">
-                <i class="fas fa-paper-plane"></i> Отправить ответ
+                <i class="fas fa-paper-plane"></i> Отправить на проверку
             </button>
             <div id="customAnswerResult" class="mt-4"></div>`;
     } else {
@@ -1247,13 +1371,21 @@ async function loadActivity() {
             </button>`;
     }
 
+    const statusBadgeHeader = (() => {
+        if (data.status === 'completed') return '<span class="badge badge-mint"><i class="fas fa-check"></i> Пройдено</span>';
+        if (data.status === 'pending') return '<span class="badge badge-neutral"><i class="fas fa-clock"></i> На проверке</span>';
+        if (data.status === 'failed') return '<span class="badge badge-coral"><i class="fas fa-times"></i> Не зачтено</span>';
+        return '';
+    })();
+
     container.innerHTML = `
         <div class="panel">
             <div class="p-6 sm:p-8"
                  style="border-bottom:1px solid var(--line); background: linear-gradient(135deg, var(--cream-50), #ffffff);">
-                <div class="inline-flex items-center gap-2 mb-3">
+                <div class="inline-flex items-center gap-2 mb-3 flex-wrap">
                     <span class="badge ${cfg.badge}"><i class="fas ${cfg.icon}"></i> ${cfg.label}</span>
                     <span class="badge badge-rose"><i class="fas fa-star"></i> ${data.xp || 10} XP</span>
+                    ${statusBadgeHeader}
                 </div>
                 <h1 style="margin:0; font-size: 1.9rem;">${escapeHtml(data.title)}</h1>
             </div>
@@ -1273,13 +1405,6 @@ async function loadActivity() {
     if (isCustom) loadTaskPhotos();
 }
 
-function toggleTestFullscreen() {
-    const el = document.getElementById('testFullscreenContainer');
-    if (!el) return;
-    if (!document.fullscreenElement) el.requestFullscreen().catch(() => {});
-    else document.exitFullscreen();
-}
-
 function startQuizTimer(seconds) {
     if (quizTimerInterval) clearInterval(quizTimerInterval);
     quizTimeLeft = seconds;
@@ -1296,13 +1421,70 @@ function startQuizTimer(seconds) {
     }, 1000);
 }
 
+function applyTestResults(questions, details) {
+    if (!Array.isArray(details) || !details.length) return;
+    const detailsMap = new Map();
+    for (const d of details) detailsMap.set(Number(d.id), d);
+
+    for (const q of questions) {
+        const d = detailsMap.get(Number(q.id));
+        if (!d) continue;
+        const card = document.querySelector(`[data-test-qid="${q.id}"]`);
+        if (!card) continue;
+
+        const isText = (q.question_type || 'choice') === 'text';
+        let correctText = '';
+        if (isText) {
+            correctText = d.correct_answer || '';
+        } else {
+            const idx = Number(d.correct_answer);
+            correctText = (q.options && q.options[idx] !== undefined) ? q.options[idx] : '';
+        }
+
+        const old = card.querySelector('.test-q-result');
+        if (old) old.remove();
+
+        const mark = document.createElement('div');
+        mark.className = 'test-q-result mt-3 pt-3 text-sm';
+        mark.style.borderTop = '1px solid var(--line)';
+        if (d.is_correct) {
+            mark.innerHTML = `<div style="color:var(--mint-500); font-weight:700;"><i class="fas fa-check-circle"></i> Верно</div>`;
+        } else {
+            mark.innerHTML = `
+                <div style="color:var(--coral-500); font-weight:700;"><i class="fas fa-times-circle"></i> Неверно</div>
+                <div class="mt-1 text-ink">Правильный ответ: <b>${escapeHtml(String(correctText))}</b></div>`;
+        }
+        card.appendChild(mark);
+    }
+}
+
+function resetTestForm() {
+    if (!_currentActivityData || !_currentActivityData.questions) return;
+    for (const q of _currentActivityData.questions) {
+        const isText = (q.question_type || 'choice') === 'text';
+        if (isText) {
+            const el = document.querySelector(`[name="q_${q.id}"]`);
+            if (el) el.value = '';
+        } else {
+            document.querySelectorAll(`input[name="q_${q.id}"]`).forEach(r => { r.checked = false; });
+        }
+        const card = document.querySelector(`[data-test-qid="${q.id}"]`);
+        if (card) {
+            const old = card.querySelector('.test-q-result');
+            if (old) old.remove();
+        }
+    }
+    const resultDiv = document.getElementById('testResult');
+    if (resultDiv) resultDiv.innerHTML = '';
+}
+
 async function submitTestAnswers(auto = false) {
     if (quizTimerInterval) { clearInterval(quizTimerInterval); quizTimerInterval = null; }
 
-    const data = await api(`/api/activities/${state.activityId}`);
-    if (!data.ok) return;
+    if (!_currentActivityData || !_currentActivityData.questions) return;
+    const questions = _currentActivityData.questions;
 
-    const answers = (data.data.questions || []).map(q => {
+    const answers = questions.map(q => {
         const isText = (q.question_type || 'choice') === 'text';
         if (isText) {
             const el = document.querySelector(`[name="q_${q.id}"]`);
@@ -1317,7 +1499,7 @@ async function submitTestAnswers(auto = false) {
         if (hasEmpty) { alert('Ответьте на все вопросы!'); return; }
     }
 
-    const elapsed = data.data.time_limit ? data.data.time_limit - quizTimeLeft : undefined;
+    const elapsed = _currentActivityData.time_limit ? _currentActivityData.time_limit - quizTimeLeft : undefined;
 
     const res = await api(`/api/activities/${state.activityId}/complete`, {
         method: 'POST',
@@ -1327,6 +1509,8 @@ async function submitTestAnswers(auto = false) {
     const resultDiv = document.getElementById('testResult');
     const actionDiv = document.getElementById('activityAction');
 
+    applyTestResults(questions, res.data?.details || []);
+
     if (!res.ok) {
         if (resultDiv) {
             resultDiv.innerHTML = `
@@ -1334,7 +1518,7 @@ async function submitTestAnswers(auto = false) {
                      style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
                     <div class="font-bold text-lg mb-1">${res.data.message || 'Тест не пройден'}</div>
                     <div>Правильных ответов: <strong>${res.data.score || 0}%</strong> (нужно 70%)</div>
-                    <button onclick="submitTestAnswers()" class="btn btn-danger mt-3">
+                    <button onclick="resetTestForm()" class="btn btn-danger mt-3">
                         <i class="fas fa-redo"></i> Попробовать снова
                     </button>
                 </div>`;
@@ -1365,56 +1549,54 @@ async function submitCustomTask() {
     const answer = input ? input.value.trim() : '';
     if (!answer) { alert('Введите ответ'); return; }
 
+    const explInput = document.getElementById('customExplanationInput');
+    const explanation = explInput ? explInput.value.trim() : '';
+
     const photoInput = document.getElementById('taskPhotoInput');
-    const hasPhotos = photoInput && photoInput.files && photoInput.files.length;
+    const hasNewPhotos = photoInput && photoInput.files && photoInput.files.length;
+
+    const existingPhotosCount = document.querySelectorAll('#photosList img').length;
+
+    if (!explanation && !hasNewPhotos && !existingPhotosCount) {
+        alert('Прикрепите фото решения или напишите пояснение');
+        return;
+    }
+
+    // Фото загружаем до /complete, чтобы сервер их увидел
+    if (hasNewPhotos) {
+        await uploadTaskPhotosFromInput(photoInput);
+    }
 
     const res = await api(`/api/activities/${state.activityId}/complete`, {
         method: 'POST',
-        body: JSON.stringify({ answer })
+        body: JSON.stringify({ answer, explanation })
     });
 
     const resultDiv = document.getElementById('customAnswerResult');
     const actionDiv = document.getElementById('activityAction');
 
     if (!res.ok) {
-        if (hasPhotos) {
-            await uploadTaskPhotosFromInput(photoInput);
-            if (resultDiv) {
-                resultDiv.innerHTML = `
-                    <div class="p-4 rounded-xl text-center"
-                         style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
-                        <i class="fas fa-clock mr-1"></i> Фото отправлено на проверку преподавателю
-                    </div>`;
-            }
-            return;
-        }
         if (resultDiv) {
             resultDiv.innerHTML = `
                 <div class="p-4 rounded-xl text-center"
                      style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                    <i class="fas fa-times-circle mr-1"></i> ${res.data.message || 'Неверный ответ'}
+                    <i class="fas fa-times-circle mr-1"></i> ${escapeHtml(res.data.message || 'Ошибка отправки')}
                 </div>`;
         }
         return;
     }
 
-    if (hasPhotos) await uploadTaskPhotosFromInput(photoInput);
-
-    state.baseExperience += Number(res.data.xp) || 0;
-    state.experience = state.baseExperience;
+    loadTaskPhotos();
 
     if (actionDiv) {
         actionDiv.innerHTML = `
-            <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
-                 style="background:var(--mint-50); border:1px solid var(--mint-200);">
-                <div style="font-size: 3.5rem;">🎉</div>
-                <div class="font-extrabold text-lg" style="color: var(--mint-500);">+${res.data.xp} XP</div>
-                <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
-                    <i class="fas fa-check-circle"></i> Задача решена
-                </div>
+            <div class="p-5 rounded-2xl text-center"
+                 style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
+                <div class="text-3xl mb-2"><i class="fas fa-clock"></i></div>
+                <div class="font-bold text-lg mb-1">Отправлено на проверку преподавателю</div>
+                <div class="text-sm">Опыт будет начислен после проверки работы.</div>
             </div>`;
     }
-    loadTaskPhotos();
 }
 
 async function uploadTaskPhotosFromInput(input) {
@@ -2514,6 +2696,9 @@ async function cleanupGroup(group) {
 function navigate(page, params = {}) {
     state.currentPage = page;
     if (params && params.id) {
+        if (state.activityId !== params.id) {
+            _currentActivityData = null;
+        }
         state.activityId = params.id;
     }
     render();

@@ -291,6 +291,7 @@ async function ensureTeacherExists() {
 }
 
 // 🔧 ЖУРНАЛ: таблицы дат занятий и записей баллов/посещений/пропусков
+// + миграции для completions (answer_text, explanation, checked)
 async function ensureJournalTable() {
     await db.batch([
         {
@@ -332,6 +333,42 @@ async function ensureJournalTable() {
     try {
         await db.execute({
             sql: 'ALTER TABLE journal_entries ADD COLUMN lesson_date TEXT',
+            args: []
+        });
+    } catch (e) {}
+
+    // --- Миграции completions: поля для проверки работ ---
+    try {
+        await db.execute({
+            sql: 'ALTER TABLE completions ADD COLUMN answer_text TEXT',
+            args: []
+        });
+    } catch (e) {}
+
+    try {
+        await db.execute({
+            sql: 'ALTER TABLE completions ADD COLUMN explanation TEXT',
+            args: []
+        });
+    } catch (e) {}
+
+    try {
+        await db.execute({
+            sql: 'ALTER TABLE completions ADD COLUMN checked INTEGER DEFAULT 0',
+            args: []
+        });
+    } catch (e) {}
+
+    // Бэкфилл: старые custom-записи с уже начисленным XP считаем проверенными
+    try {
+        await db.execute({
+            sql: `
+                UPDATE completions
+                SET checked = 1
+                WHERE earned_xp > 0
+                  AND COALESCE(checked, 0) = 0
+                  AND activity_id IN (SELECT id FROM activities WHERE type = 'custom')
+            `,
             args: []
         });
     } catch (e) {}
@@ -932,6 +969,54 @@ app.get('/api/profile', requireStudent, async (req, res) => {
     });
 });
 
+// История начислений опыта (XP) для личного кабинета студента
+app.get('/api/profile/xp-history', requireStudent, async (req, res) => {
+    const { rows } = await db.execute({
+        sql: `
+            SELECT
+                c.activity_id,
+                c.completed_at,
+                c.earned_xp,
+                c.checked,
+                a.title,
+                a.type,
+                a.xp AS max_xp
+            FROM completions c
+            JOIN activities a ON a.id = c.activity_id
+            WHERE c.student_id = ?
+            ORDER BY c.completed_at DESC
+        `,
+        args: [req.userId]
+    });
+
+    const items = rows.map(r => {
+        const checked = Number(r.checked) || 0;
+        const earnedXP = Number(r.earned_xp) || 0;
+        let status;
+
+        if (r.type === 'custom') {
+            if (checked === 0) status = 'pending';
+            else if (checked === 2) status = 'failed';
+            else status = 'completed';
+        } else {
+            status = earnedXP > 0 ? 'completed' : 'failed';
+        }
+
+        return {
+            activity_id: r.activity_id,
+            title: r.title,
+            type: r.type,
+            completed_at: r.completed_at,
+            earned_xp: earnedXP,
+            max_xp: Number(r.max_xp) || 0,
+            checked,
+            status
+        };
+    });
+
+    res.json({ items });
+});
+
 app.get('/api/teacher/profile', requireTeacher, async (req, res) => {
     const { rows } = await teacherDb.execute({
         sql: 'SELECT id, username FROM teacher WHERE id = ?',
@@ -1439,6 +1524,7 @@ app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) =
         {
             sql: `
                 SELECT c.activity_id, c.completed_at, c.earned_xp, c.checked,
+                       c.answer_text, c.explanation,
                        a.title, a.type
                 FROM completions c
                 JOIN activities a ON a.id = c.activity_id
@@ -1486,6 +1572,8 @@ app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) =
         completed_at: c.completed_at,
         earned_xp: c.earned_xp,
         checked: c.checked,
+        answer_text: c.answer_text || null,
+        explanation: c.explanation || null,
         photos: photosByActivity.get(Number(c.activity_id)) || []
     }));
 
@@ -1779,6 +1867,13 @@ app.get(
                 a.is_visible, a.is_deleted, a.time_limit,
                 a.correct_answer,
                 CASE WHEN c.student_id IS NOT NULL THEN 1 ELSE 0 END AS completed,
+                c.checked AS comp_checked,
+                CASE
+                    WHEN c.student_id IS NULL THEN NULL
+                    WHEN a.type = 'custom' AND COALESCE(c.checked, 0) = 0 THEN 'pending'
+                    WHEN a.type = 'custom' AND c.checked = 2 THEN 'failed'
+                    ELSE 'completed'
+                END AS status,
                 CASE WHEN a.preset_key IS NOT NULL AND a.preset_key != '' THEN 1 ELSE 0 END AS is_preset
             FROM activities a
             LEFT JOIN completions c
@@ -1887,9 +1982,23 @@ app.get('/api/activities/:id', requireStudent, async (req, res) => {
     }
 
     const { rows: comp } = await db.execute({
-        sql: 'SELECT 1 FROM completions WHERE student_id = ? AND activity_id = ?',
+        sql: 'SELECT checked, earned_xp, answer_text, explanation, completed_at FROM completions WHERE student_id = ? AND activity_id = ?',
         args: [req.userId, act.id]
     });
+
+    const completion = comp[0] || null;
+    const compChecked = completion ? Number(completion.checked) || 0 : null;
+
+    let status = null;
+    if (completion) {
+        if (act.type === 'custom') {
+            if (compChecked === 0) status = 'pending';
+            else if (compChecked === 2) status = 'failed';
+            else status = 'completed';
+        } else {
+            status = 'completed';
+        }
+    }
 
     let questions = [];
 
@@ -1937,6 +2046,11 @@ app.get('/api/activities/:id', requireStudent, async (req, res) => {
     res.json({
         ...actRest,
         completed: comp.length > 0,
+        status,
+        checked: completion ? compChecked : null,
+        earned_xp: completion ? Number(completion.earned_xp) || 0 : 0,
+        answer_text: completion ? (completion.answer_text || null) : null,
+        explanation: completion ? (completion.explanation || null) : null,
         questions
     });
 });
@@ -1952,45 +2066,84 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
     }
 
     const { rows } = await db.execute({
-        sql: 'SELECT 1 FROM completions WHERE student_id = ? AND activity_id = ?',
+        sql: 'SELECT checked, earned_xp FROM completions WHERE student_id = ? AND activity_id = ?',
         args: [req.userId, act.id]
     });
 
     const alreadyDone = rows.length > 0;
+    const existingChecked = alreadyDone ? Number(rows[0].checked) || 0 : 0;
 
+    // ---------- CUSTOM: отправка на проверку преподавателю ----------
     if (act.type === 'custom') {
-        const { answer } = req.body || {};
+        const { answer, explanation } = req.body || {};
 
         if (!answer || !String(answer).trim()) {
             return res.status(400).json({ message: 'Введите ответ' });
         }
 
-        if (!act.correct_answer) {
-            return res
-                .status(400)
-                .json({ message: 'Не задан правильный ответ' });
+        const explanationText = explanation ? String(explanation).trim() : '';
+
+        const { rows: photoRows } = await db.execute({
+            sql: 'SELECT COUNT(*) AS cnt FROM task_photos WHERE student_id = ? AND activity_id = ?',
+            args: [req.userId, act.id]
+        });
+        const hasPhotos = Number(photoRows[0]?.cnt || 0) > 0;
+
+        if (!explanationText && !hasPhotos) {
+            return res.status(400).json({
+                message: 'Прикрепите фото решения или напишите пояснение'
+            });
         }
 
-        const isCorrect =
-            String(answer).trim().toLowerCase() ===
-            String(act.correct_answer).trim().toLowerCase();
-
-        if (!isCorrect) {
-            return res.status(400).json({ message: 'Неверный ответ' });
+        // Уже зачтено — повторно не отправляем
+        if (alreadyDone && existingChecked === 1) {
+            return res.json({ message: 'OK', already: true, status: 'completed' });
         }
 
-        if (alreadyDone) {
-            return res.json({ message: 'OK', xp: 0, already: true });
+        // Уже на проверке — не дублируем
+        if (alreadyDone && existingChecked === 0) {
+            return res.json({ message: 'OK', already: true, status: 'pending' });
         }
 
+        // Переотправка после «неверно» (checked = 2)
+        if (alreadyDone && existingChecked === 2) {
+            await db.execute({
+                sql: `
+                    UPDATE completions
+                    SET checked = 0, earned_xp = 0,
+                        answer_text = ?, explanation = ?,
+                        completed_at = CURRENT_TIMESTAMP
+                    WHERE student_id = ? AND activity_id = ?
+                `,
+                args: [
+                    String(answer).trim(),
+                    explanationText || null,
+                    req.userId,
+                    act.id
+                ]
+            });
+            return res.json({ message: 'OK', pending: true, status: 'pending' });
+        }
+
+        // Новая отправка
         await db.execute({
-            sql: 'INSERT INTO completions (student_id, activity_id, earned_xp) VALUES (?, ?, ?)',
-            args: [req.userId, act.id, Number(act.xp) || 10]
+            sql: `
+                INSERT INTO completions
+                    (student_id, activity_id, earned_xp, checked, answer_text, explanation)
+                VALUES (?, ?, 0, 0, ?, ?)
+            `,
+            args: [
+                req.userId,
+                act.id,
+                String(answer).trim(),
+                explanationText || null
+            ]
         });
 
-        return res.json({ message: 'OK', xp: Number(act.xp) || 10 });
+        return res.json({ message: 'OK', pending: true, status: 'pending' });
     }
 
+    // ---------- ТЕСТЫ / КВИЗЫ ----------
     if (act.type === 'test' || act.type === 'quiz') {
         const { answers, elapsed } = req.body;
 
@@ -2026,18 +2179,21 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
         }
 
         let correctCount = 0;
+        const details = [];
 
         for (const q of qRows) {
             const ans = answers.find(a => Number(a.id) === Number(q.id));
-            if (!ans) continue;
+            const qType = q.question_type || 'choice';
 
-            if ((q.question_type || 'choice') === 'text') {
-                const userText = String(ans.answer || '').trim().toLowerCase();
+            let isCorrect = false;
+            let correctAnswerValue = null;
+            let userAnswerValue = ans ? ans.answer : null;
+
+            if (qType === 'text') {
+                const userText = String(ans?.answer || '').trim().toLowerCase();
                 const rightText = String(q.correct_text || '').trim().toLowerCase();
-
-                if (userText && userText === rightText) {
-                    correctCount++;
-                }
+                isCorrect = !!(userText && userText === rightText);
+                correctAnswerValue = q.correct_text || '';
             } else {
                 // Варианты были перемешаны детерминированно по (q.id, userId).
                 // Восстанавливаем ту же перестановку и находим, на какой позиции
@@ -2054,10 +2210,18 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
                     expectedIdx = order.indexOf(correctIdx);
                 }
 
-                if (Number(ans.answer) === expectedIdx) {
-                    correctCount++;
-                }
+                isCorrect = ans ? Number(ans.answer) === expectedIdx : false;
+                correctAnswerValue = expectedIdx;
             }
+
+            if (isCorrect) correctCount++;
+
+            details.push({
+                id: q.id,
+                is_correct: isCorrect,
+                correct_answer: correctAnswerValue,
+                user_answer: userAnswerValue
+            });
         }
 
         const scorePercent = Math.round(
@@ -2065,9 +2229,11 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
         );
 
         if (scorePercent < 70) {
-            return res
-                .status(400)
-                .json({ message: 'Тест не пройден', score: scorePercent });
+            return res.status(400).json({
+                message: 'Тест не пройден',
+                score: scorePercent,
+                details
+            });
         }
 
         if (alreadyDone) {
@@ -2075,28 +2241,31 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
                 message: 'OK',
                 xp: 0,
                 already: true,
-                score: scorePercent
+                score: scorePercent,
+                details
             });
         }
 
         await db.execute({
-            sql: 'INSERT INTO completions (student_id, activity_id, earned_xp) VALUES (?, ?, ?)',
+            sql: 'INSERT INTO completions (student_id, activity_id, earned_xp, checked) VALUES (?, ?, ?, 1)',
             args: [req.userId, act.id, Number(act.xp) || 10]
         });
 
         return res.json({
             message: 'OK',
             xp: Number(act.xp) || 10,
-            score: scorePercent
+            score: scorePercent,
+            details
         });
     }
 
+    // ---------- ПРОЧИЕ ТИПЫ ----------
     if (alreadyDone) {
         return res.json({ message: 'Уже выполнено', xp: 0, already: true });
     }
 
     await db.execute({
-        sql: 'INSERT INTO completions (student_id, activity_id, earned_xp) VALUES (?, ?, ?)',
+        sql: 'INSERT INTO completions (student_id, activity_id, earned_xp, checked) VALUES (?, ?, ?, 1)',
         args: [req.userId, act.id, Number(act.xp) || 10]
     });
 
@@ -2556,10 +2725,14 @@ app.get('/api/teacher/submissions', requireTeacher, async (req, res) => {
                         c.activity_id,
                         c.completed_at,
                         c.checked,
+                        c.answer_text,
+                        c.explanation,
+                        c.earned_xp,
                         s.username,
                         a.title,
                         a.course,
-                        a.semester
+                        a.semester,
+                        a.xp AS max_xp
                     FROM completions c
                     JOIN students s ON s.id = c.student_id
                     JOIN activities a ON a.id = c.activity_id
@@ -2604,6 +2777,7 @@ app.get('/api/teacher/submissions', requireTeacher, async (req, res) => {
 });
 
 // Основной эндпоинт проверки (по синтетическому id или studentId+activityId)
+// checked = 1 → начисляем XP активности; checked = 2 или 0 → 0 XP
 app.patch('/api/teacher/submissions/:id', requireTeacher, async (req, res) => {
     const raw = Number(req.params.id);
     let studentId = Number(req.body?.studentId);
@@ -2619,12 +2793,19 @@ app.patch('/api/teacher/submissions/:id', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Неверные данные' });
     }
 
+    const { rows: actRows } = await db.execute({
+        sql: 'SELECT xp FROM activities WHERE id = ?',
+        args: [activityId]
+    });
+    const actXP = Number(actRows[0]?.xp || 0);
+    const earnedXP = checked === 1 ? actXP : 0;
+
     await db.execute({
-        sql: 'UPDATE completions SET checked = ? WHERE student_id = ? AND activity_id = ?',
-        args: [checked, studentId, activityId]
+        sql: 'UPDATE completions SET checked = ?, earned_xp = ? WHERE student_id = ? AND activity_id = ?',
+        args: [checked, earnedXP, studentId, activityId]
     });
 
-    res.json({ message: 'OK' });
+    res.json({ message: 'OK', earned_xp: earnedXP });
 });
 
 // Совместимость со старым эндпоинтом
@@ -2648,16 +2829,23 @@ app.patch(
             value = v;
         }
 
+        const { rows: actRows } = await db.execute({
+            sql: 'SELECT xp FROM activities WHERE id = ?',
+            args: [Number(activityId)]
+        });
+        const actXP = Number(actRows[0]?.xp || 0);
+        const earnedXP = value === 1 ? actXP : 0;
+
         await db.execute({
             sql: `
                 UPDATE completions
-                SET checked = ?
+                SET checked = ?, earned_xp = ?
                 WHERE student_id = ? AND activity_id = ?
             `,
-            args: [value, Number(studentId), Number(activityId)]
+            args: [value, earnedXP, Number(studentId), Number(activityId)]
         });
 
-        res.json({ message: 'OK' });
+        res.json({ message: 'OK', earned_xp: earnedXP });
     }
 );
 
