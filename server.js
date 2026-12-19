@@ -2125,10 +2125,10 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
             return res.json({ message: 'OK', pending: true, status: 'pending' });
         }
 
-        // Новая отправка
-        await db.execute({
+        // Новая отправка — race-safe через INSERT OR IGNORE
+        const insRes = await db.execute({
             sql: `
-                INSERT INTO completions
+                INSERT OR IGNORE INTO completions
                     (student_id, activity_id, earned_xp, checked, answer_text, explanation)
                 VALUES (?, ?, 0, 0, ?, ?)
             `,
@@ -2139,6 +2139,19 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
                 explanationText || null
             ]
         });
+
+        if (Number(insRes.rowsAffected) === 0) {
+            // Параллельный запрос успел раньше — уточняем состояние
+            const { rows: r2 } = await db.execute({
+                sql: 'SELECT checked FROM completions WHERE student_id = ? AND activity_id = ?',
+                args: [req.userId, act.id]
+            });
+            const curChecked = r2[0] ? Number(r2[0].checked) || 0 : 0;
+            if (curChecked === 1) {
+                return res.json({ message: 'OK', already: true, status: 'completed' });
+            }
+            return res.json({ message: 'OK', already: true, status: 'pending' });
+        }
 
         return res.json({ message: 'OK', pending: true, status: 'pending' });
     }
@@ -2246,14 +2259,18 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
             });
         }
 
-        await db.execute({
-            sql: 'INSERT INTO completions (student_id, activity_id, earned_xp, checked) VALUES (?, ?, ?, 1)',
+        // Race-safe вставка
+        const insRes = await db.execute({
+            sql: 'INSERT OR IGNORE INTO completions (student_id, activity_id, earned_xp, checked) VALUES (?, ?, ?, 1)',
             args: [req.userId, act.id, Number(act.xp) || 10]
         });
 
+        const inserted = Number(insRes.rowsAffected) > 0;
+
         return res.json({
             message: 'OK',
-            xp: Number(act.xp) || 10,
+            xp: inserted ? (Number(act.xp) || 10) : 0,
+            already: !inserted,
             score: scorePercent,
             details
         });
@@ -2264,12 +2281,18 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
         return res.json({ message: 'Уже выполнено', xp: 0, already: true });
     }
 
-    await db.execute({
-        sql: 'INSERT INTO completions (student_id, activity_id, earned_xp, checked) VALUES (?, ?, ?, 1)',
+    const insRes = await db.execute({
+        sql: 'INSERT OR IGNORE INTO completions (student_id, activity_id, earned_xp, checked) VALUES (?, ?, ?, 1)',
         args: [req.userId, act.id, Number(act.xp) || 10]
     });
 
-    res.json({ message: 'OK', xp: Number(act.xp) || 10 });
+    const inserted = Number(insRes.rowsAffected) > 0;
+
+    res.json({
+        message: 'OK',
+        xp: inserted ? (Number(act.xp) || 10) : 0,
+        already: !inserted
+    });
 });
 
 app.post('/api/activities/:id/photos', requireStudent, async (req, res) => {
