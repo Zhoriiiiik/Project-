@@ -203,23 +203,22 @@ function rateLimit(name, max, windowMs) {
     };
 }
 
-// ============ СВЯЗЬ БАЛЛОВ И ОПЫТА ============
-// 1 балл журнала = 10 XP
-// 10 XP активностей = 1 балл к итоговой оценке
-function calcLinkedXP(activityXP, journalPoints) {
-    return (Number(activityXP) || 0) + (Number(journalPoints) || 0) * 10;
+// ============ XP И БАЛЛЫ — РАЗВЯЗАНЫ ============
+// XP = только активности (earned_xp из completions)
+// Баллы = только журнал (points из journal_entries)
+// Оценка = floor(баллы / 10), минимум 0, максимум 10
+function calcLinkedXP(activityXP) {
+    return Number(activityXP) || 0;
 }
 
-function calcEffectivePoints(journalPoints, activityXP) {
-    return (Number(journalPoints) || 0) + Math.floor((Number(activityXP) || 0) / 10);
+function calcEffectivePoints(journalPoints) {
+    return Number(journalPoints) || 0;
 }
 
 function calcGrade(points) {
     const p = Number(points) || 0;
-    if (p >= 80) return 5;
-    if (p >= 60) return 4;
-    if (p >= 40) return 3;
-    return 2;
+    if (p <= 0) return 0;
+    return Math.min(10, Math.floor(p / 10));
 }
 
 async function getStudentActivityXP(studentId) {
@@ -326,7 +325,7 @@ app.use('/api', (req, res, next) => {
     next();
 });
 
-const allowedFiles = ['index.html', 'styles.css', 'app.js'];
+const allowedFiles = ['index.html', 'styles.css', 'app.js', 'teacher.js'];
 
 for (const file of allowedFiles) {
     app.get('/' + file, (req, res) =>
@@ -896,7 +895,7 @@ app.get('/api/teacher/journal/:group', requireTeacher, async (req, res) => {
         const entries = entriesByStudent.get(Number(st.id)) || [];
         const journalPoints = entries.reduce((sum, e) => sum + Number(e.points || 0), 0);
         const activityXP = xpByStudent.get(Number(st.id)) || 0;
-        const effectivePoints = calcEffectivePoints(journalPoints, activityXP);
+        const effectivePoints = calcEffectivePoints(journalPoints);
         const grade = calcGrade(effectivePoints);
 
         return {
@@ -1078,9 +1077,9 @@ app.get('/api/profile/journal', requireStudent, async (req, res) => {
         0
     );
 
-    const effectivePoints = calcEffectivePoints(journalTotal, activityTotal);
+    const effectivePoints = calcEffectivePoints(journalTotal);
     const grade = calcGrade(effectivePoints);
-    const linkedXP = calcLinkedXP(activityTotal, journalTotal);
+    const linkedXP = calcLinkedXP(activityTotal);
 
     res.json({
         total_points: journalTotal,
@@ -1150,7 +1149,7 @@ app.get('/api/teacher/students/:id/activity', requireTeacher, async (req, res) =
         (sum, c) => sum + Number(c.earned_xp || 0),
         0
     );
-    const effectivePoints = calcEffectivePoints(journalTotal, activityTotal);
+    const effectivePoints = calcEffectivePoints(journalTotal);
     const grade = calcGrade(effectivePoints);
 
     const completions = compRows.map(c => ({
@@ -2290,7 +2289,7 @@ app.get('/api/leaderboard', requireStudent, async (req, res) => {
     const leaders = rows.map(r => ({
         id: r.id,
         username: r.username,
-        experience: calcLinkedXP(r.activity_xp, r.journal_points)
+        experience: calcLinkedXP(r.activity_xp)
     }));
 
     leaders.sort((a, b) => b.experience - a.experience);
