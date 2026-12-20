@@ -1189,7 +1189,7 @@ function renderActivityPage() {
 }
 
 async function loadActivity() {
-    if (!state.activityId) { navigate('materials'); return; }
+    if (!state.activityId) { navigate('materials', {}, { replace: true }); return; }
 
     const { ok, data } = await api(`/api/activities/${state.activityId}`);
     const container = document.getElementById('activityContent');
@@ -2735,7 +2735,7 @@ async function cleanupGroup(group) {
 }
 
 // ============ НАВИГАЦИЯ И ЯДРО ============
-function navigate(page, params = {}) {
+function navigate(page, params = {}, opts = {}) {
     state.currentPage = page;
     if (params && params.id) {
         if (state.activityId !== params.id) {
@@ -2743,6 +2743,16 @@ function navigate(page, params = {}) {
         }
         state.activityId = params.id;
     }
+
+    const histState = { page: state.currentPage, activityId: state.activityId };
+    if (!opts.fromHistory) {
+        if (opts.replace) {
+            history.replaceState(histState, '');
+        } else {
+            history.pushState(histState, '');
+        }
+    }
+
     render();
 }
 
@@ -2829,6 +2839,9 @@ function bindForms() {
             state.baseExperience = Number(user.experience) || 0;
             state.experience = state.baseExperience;
             state.currentPage = state.role === 'teacher' ? 'teacher-materials' : 'materials';
+            state.activityId = null;
+            _currentActivityData = null;
+            history.replaceState({ page: state.currentPage, activityId: null }, '');
             render();
         };
     }
@@ -2872,6 +2885,8 @@ function bindForms() {
             }
 
             state.currentPage = 'login';
+            state.activityId = null;
+            history.replaceState({ page: 'login', activityId: null }, '');
             render();
         };
     }
@@ -3142,7 +3157,10 @@ function logout() {
     state.baseExperience = 0;
     state.experience = 0;
     state.currentPage = 'login';
+    state.activityId = null;
+    _currentActivityData = null;
     api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    history.replaceState({ page: 'login', activityId: null }, '');
     render();
 }
 
@@ -3165,4 +3183,44 @@ async function checkAuth() {
             state.currentPage = state.role === 'teacher' ? 'teacher-materials' : 'materials';
         }
     } catch (e) {}
+}
+
+// ============ КНОПКА «НАЗАД / ВПЕРЁД» БРАУЗЕРА ============
+window.addEventListener('popstate', (e) => {
+    const st = e.state || {};
+    const defaultPage = state.role === 'teacher' ? 'teacher-materials' : 'materials';
+    const page = st.page || defaultPage;
+
+    // Защита: если роль не та — не пускаем на чужую страницу
+    if (String(page).startsWith('teacher') && state.role !== 'teacher') {
+        return;
+    }
+    if (String(page) === 'register' && state.isAuthenticated) {
+        return;
+    }
+
+    const newId = st.activityId || null;
+    if (state.activityId !== newId) {
+        _currentActivityData = null;
+    }
+    state.activityId = newId;
+    state.currentPage = page;
+    render();
+});
+
+// ============ ЗАПУСК ПРИЛОЖЕНИЯ ============
+async function initApp() {
+    injectCustomStyles();
+    await checkAuth();
+    render();
+    history.replaceState(
+        { page: state.currentPage, activityId: state.activityId },
+        ''
+    );
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initApp);
+} else {
+    initApp();
 }
