@@ -507,6 +507,7 @@ async function seedPresets() {
     }
 
     // ----- АКТИВНОСТИ -----
+    let processed = 0;
     for (const act of activitiesList) {
         if (!act.key || !act.title) {
             console.warn('⚠️ Пропущена активность без key/title:', act.title);
@@ -626,18 +627,15 @@ async function seedPresets() {
 
             if (
                 (act.type === 'test' || act.type === 'quiz') &&
-                Array.isArray(act.questions)
+                Array.isArray(act.questions) &&
+                act.questions.length
             ) {
-                for (const q of act.questions) {
+                const stmts = act.questions.map(q => {
                     const qType = q.question_type || 'choice';
-                    const qOptions =
-                        qType === 'text' ? [] : (q.options || []);
-                    const qCorrect =
-                        qType === 'text' ? 0 : Number(q.correct || 0);
-                    const qCorrectText =
-                        qType === 'text' ? (q.correct_text || '') : null;
-
-                    await db.execute({
+                    const qOptions = qType === 'text' ? [] : (q.options || []);
+                    const qCorrect = qType === 'text' ? 0 : Number(q.correct || 0);
+                    const qCorrectText = qType === 'text' ? (q.correct_text || '') : null;
+                    return {
                         sql: `
                             INSERT INTO activity_questions
                                 (activity_id, question_text, options_json,
@@ -652,10 +650,12 @@ async function seedPresets() {
                             qType,
                             qCorrectText
                         ]
-                    });
-                }
+                    };
+                });
+                await db.batch(stmts);
             }
         }
+        if (++processed % 10 === 0) console.log(`… сид: ${processed} активностей`);
     }
 
     console.log(
@@ -2978,11 +2978,13 @@ app.use((err, req, res, next) => {
         await ensureTeacherExists();
         await ensureJournalTable();
         await ensurePresetColumns();
-        await seedPresets();
 
         app.listen(port, '0.0.0.0', () =>
             console.log(`🚀 http://localhost:${port}`)
         );
+
+        // сидируем в фоне, чтобы не блокировать открытие порта
+        seedPresets().catch(err => console.error('❌ seedPresets:', err));
     } catch (err) {
         console.error('❌', err);
         process.exit(1);
