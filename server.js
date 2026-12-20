@@ -1386,7 +1386,8 @@ app.delete(
     }
 );
 
-// Поставить отметку (или «н») студенту за конкретную дату занятия
+// Поставить отметку (или «н») студенту за конкретную дату занятия.
+// Несколько записей на один день разрешены — просто добавляем новую.
 app.post('/api/teacher/journal', requireTeacher, async (req, res) => {
     const { studentId, points, comment, type, lesson_date } = req.body || {};
 
@@ -1421,20 +1422,12 @@ app.post('/api/teacher/journal', requireTeacher, async (req, res) => {
             sql: 'SELECT group_label FROM students WHERE id = ?',
             args: [Number(studentId)]
         });
-
-        const stmts = [
-            {
-                sql: 'DELETE FROM journal_entries WHERE student_id = ? AND lesson_date = ?',
-                args: [Number(studentId), dateStr]
-            }
-        ];
         if (stuRows[0]) {
-            stmts.push({
+            await db.execute({
                 sql: 'INSERT OR IGNORE INTO journal_lessons (group_label, lesson_date) VALUES (?, ?)',
                 args: [stuRows[0].group_label, dateStr]
             });
         }
-        await db.batch(stmts);
     }
 
     await db.execute({
@@ -2079,6 +2072,20 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
 
         if (!answer || !String(answer).trim()) {
             return res.status(400).json({ message: 'Введите ответ' });
+        }
+
+        if (!act.correct_answer) {
+            return res
+                .status(400)
+                .json({ message: 'Не задан правильный ответ' });
+        }
+
+        const isAnswerCorrect =
+            String(answer).trim().toLowerCase() ===
+            String(act.correct_answer).trim().toLowerCase();
+
+        if (!isAnswerCorrect) {
+            return res.status(400).json({ message: 'Неверный ответ' });
         }
 
         const explanationText = explanation ? String(explanation).trim() : '';
@@ -2872,7 +2879,7 @@ app.patch(
     }
 );
 
-// ========== РЕЙТИНГ (1 ЗАПРОС, БЕЗ ЦИКЛОВ) ==========
+// ========== РЕЙТИНГ (СТУДЕНТ) ==========
 app.get('/api/leaderboard', requireStudent, async (req, res) => {
     const { rows: stu } = await db.execute({
         sql: 'SELECT group_label FROM students WHERE id = ?',
@@ -2906,6 +2913,46 @@ app.get('/api/leaderboard', requireStudent, async (req, res) => {
     leaders.splice(10);
 
     res.json({ group: stu[0].group_label, leaders });
+});
+
+// ========== РЕЙТИНГ (ПРЕПОДАВАТЕЛЬ) ==========
+// Возвращает обе сортировки по группе: по опыту (XP) и по баллам журнала.
+app.get('/api/teacher/leaderboard/:group', requireTeacher, async (req, res) => {
+    const group = String(req.params.group || '');
+    const [c, s] = group.split('-').map(Number);
+    if (![3, 4].includes(c) || ![1, 2].includes(s)) {
+        return res.status(400).json({ message: 'Неверная группа' });
+    }
+
+    const { rows } = await db.execute({
+        sql: `
+            SELECT
+                s.id,
+                s.username,
+                COALESCE((SELECT SUM(c.earned_xp) FROM completions c WHERE c.student_id = s.id), 0) AS activity_xp,
+                COALESCE((SELECT SUM(j.points) FROM journal_entries j WHERE j.student_id = s.id), 0) AS journal_points
+            FROM students s
+            WHERE s.group_label = ?
+        `,
+        args: [group]
+    });
+
+    const students = rows.map(r => {
+        const activityXP = Number(r.activity_xp) || 0;
+        const journalPoints = Number(r.journal_points) || 0;
+        return {
+            id: r.id,
+            username: r.username,
+            experience: calcLinkedXP(activityXP),
+            journal_points: calcEffectivePoints(journalPoints),
+            grade: calcGrade(journalPoints)
+        };
+    });
+
+    const by_experience = [...students].sort((a, b) => b.experience - a.experience);
+    const by_points = [...students].sort((a, b) => b.journal_points - a.journal_points);
+
+    res.json({ group, by_experience, by_points });
 });
 
 app.use((req, res) =>

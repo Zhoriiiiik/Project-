@@ -316,6 +316,7 @@ function renderHeader() {
         { page: 'teacher-students', icon: 'fa-clipboard-list', label: 'Журнал' },
         { page: 'teacher-materials', icon: 'fa-book', label: 'Материалы' },
         { page: 'teacher-submissions', icon: 'fa-camera', label: 'Проверка' },
+        { page: 'teacher-leaderboard', icon: 'fa-trophy', label: 'Рейтинг' },
         { page: 'teacher', icon: 'fa-user-circle', label: 'Кабинет' }
     ];
     const navStudent = [
@@ -1799,6 +1800,10 @@ function renderTeacherHome() {
                                 bg: 'var(--cream-50)', border: 'var(--line)',
                                 iconBg: 'var(--cream-200)', iconColor: 'var(--mute)'
                             })}
+                            ${quickBtn('teacher-leaderboard', 'fa-trophy', 'Рейтинг', 'Опыт и баллы группы', {
+                                bg: 'var(--lav-50)', border: 'var(--lav-200)',
+                                iconBg: 'var(--lav-100)', iconColor: 'var(--lav-500)'
+                            })}
                         </div>
                     </div>
                 </div>
@@ -1990,34 +1995,49 @@ function renderJournalTable(group) {
         const entriesByDate = {};
         for (const e of (s.entries || [])) {
             const d = e.lesson_date || (e.created_at ? String(e.created_at).slice(0, 10) : null);
-            if (d) entriesByDate[d] = e;
+            if (d) {
+                if (!entriesByDate[d]) entriesByDate[d] = [];
+                entriesByDate[d].push(e);
+            }
         }
 
         const cellsHtml = monthGroups.map(g =>
             g.dates.map(d => {
-                const entry = entriesByDate[d];
+                const dayEntries = entriesByDate[d] || [];
                 let content = '';
                 let cls = 'journal-cell';
                 let titleText = `${s.username} · ${formatLessonDate(d)}`;
 
-                if (entry) {
-                    const isAbsent = entry.type === 'absent' || (Number(entry.points) === 0 && entry.comment === 'н');
-                    if (isAbsent) {
+                if (!dayEntries.length) {
+                    content = '<span class="journal-mark-empty">·</span>';
+                } else {
+                    const allAbsent = dayEntries.every(
+                        e => e.type === 'absent' || (Number(e.points) === 0 && e.comment === 'н')
+                    );
+                    const total = dayEntries.reduce((sum, e) => sum + Number(e.points || 0), 0);
+
+                    const parts = dayEntries.map(e => {
+                        if (e.type === 'absent' || (Number(e.points) === 0 && e.comment === 'н')) {
+                            return 'н';
+                        }
+                        const sign = Number(e.points) > 0 ? '+' : '';
+                        return `${e.type === 'visit' ? 'посещение' : 'активность'} ${sign}${e.points}`;
+                    });
+                    titleText += ' · ' + parts.join(', ');
+
+                    if (allAbsent) {
                         content = '<span class="journal-mark-absent">н</span>';
                         cls += ' has-mark absent';
                     } else {
-                        content = `<span class="journal-mark">${entry.points}</span>`;
+                        content = `<span class="journal-mark">${total}</span>`;
                         cls += ' has-mark';
                     }
-                } else {
-                    content = '<span class="journal-mark-empty">·</span>';
                 }
 
                 const safeUsername = escapeHtml(s.username).replace(/'/g, "\\'");
-                const entryId = entry ? Number(entry.id) : '';
                 return `
                     <td class="${cls}" title="${titleText}" data-student-id="${s.id}" data-lesson-date="${d}"
-                        onclick="openMarkModal(${s.id}, '${safeUsername}', '${d}', ${entryId || 'null'})">
+                        onclick="openMarkModal(${s.id}, '${safeUsername}', '${d}')">
                         ${content}
                     </td>`;
             }).join('')
@@ -2094,15 +2114,44 @@ function renderJournalTable(group) {
     `;
 }
 
-// ---- Выставление отметки в ячейку (с мгновенным откликом) ----
-function openMarkModal(studentId, studentName, lessonDate, entryId) {
+// ---- Отметки за день (несколько записей + добавление) ----
+function openMarkModal(studentId, studentName, lessonDate) {
     document.getElementById('markModal')?.remove();
+
+    const student = _journalStudents.find(st => Number(st.id) === Number(studentId));
+    const dayEntries = student
+        ? (student.entries || []).filter(e => {
+            const d = e.lesson_date || (e.created_at ? String(e.created_at).slice(0, 10) : null);
+            return d === lessonDate;
+        })
+        : [];
+
+    const entriesHtml = dayEntries.length
+        ? dayEntries.map(e => {
+            const isAbsent = e.type === 'absent' || (Number(e.points) === 0 && e.comment === 'н');
+            const label = isAbsent ? 'Пропуск' : e.type === 'visit' ? 'Посещение' : 'Активность';
+            const val = isAbsent ? 'н' : `${e.points > 0 ? '+' : ''}${e.points}`;
+            return `
+                <div class="flex items-center justify-between gap-3 p-3 rounded-xl"
+                     style="background:var(--cream-50); border:1px solid var(--line);">
+                    <div class="min-w-0">
+                        <div class="font-bold text-ink">${val}</div>
+                        <div class="text-xs text-mute">${label}${e.comment ? ' · ' + escapeHtml(e.comment) : ''}</div>
+                    </div>
+                    <button type="button" onclick="deleteMarkEntry(${e.id}, ${studentId}, '${lessonDate}')"
+                            class="btn-icon" title="Удалить запись"
+                            style="color:var(--coral-500);">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>`;
+        }).join('')
+        : '<div class="text-xs text-mute p-3 text-center" style="border:1px dashed var(--line); border-radius: 12px;">За этот день записей нет</div>';
 
     const modal = document.createElement('div');
     modal.id = 'markModal';
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
-            <div class="modal" style="max-width: 460px;">
+            <div class="modal" style="max-width: 520px;">
                 <div class="modal-header">
                     <div class="flex items-center gap-3">
                         <div class="w-10 h-10 rounded-xl flex items-center justify-center"
@@ -2110,7 +2159,7 @@ function openMarkModal(studentId, studentName, lessonDate, entryId) {
                             <i class="fas fa-pen"></i>
                         </div>
                         <div class="min-w-0">
-                            <h2 style="margin:0; font-size:1.1rem;">Отметка</h2>
+                            <h2 style="margin:0; font-size:1.1rem;">Отметки за день</h2>
                             <div class="text-xs text-mute truncate">${escapeHtml(studentName)} · ${formatLessonDate(lessonDate)}</div>
                         </div>
                     </div>
@@ -2122,27 +2171,37 @@ function openMarkModal(studentId, studentName, lessonDate, entryId) {
 
                 <div class="modal-body space-y-4">
                     <div>
-                        <label class="form-label">Балл / оценка (1–10)</label>
-                        <input type="number" id="markValueInput" class="form-input"
-                               placeholder="Например: 5, 8, 10" min="-999" max="999" />
+                        <div class="form-label">Записи за день</div>
+                        <div class="space-y-2">${entriesHtml}</div>
                     </div>
 
-                    <div>
-                        <div class="form-label">Быстрый выбор</div>
-                        <div class="flex flex-wrap gap-2">
-                            ${[1,2,3,4,5,6,7,8,9,10].map(n => `
-                                <button type="button" onclick="setMarkInput(${n})"
-                                        class="btn btn-secondary btn-sm" style="min-width:38px;">
-                                    ${n}
-                                </button>
-                            `).join('')}
+                    <div class="pt-4" style="border-top:1px solid var(--line);">
+                        <div class="form-label">Добавить запись</div>
+                        <div class="space-y-3">
+                            <div>
+                                <label class="form-label">Баллы (1–10)</label>
+                                <input type="number" id="markValueInput" class="form-input"
+                                       placeholder="Например: 5, 8, 10" min="-999" max="999" />
+                            </div>
+
+                            <div>
+                                <div class="form-label">Быстрый выбор</div>
+                                <div class="flex flex-wrap gap-2">
+                                    ${[1,2,3,4,5,6,7,8,9,10].map(n => `
+                                        <button type="button" onclick="setMarkInput(${n})"
+                                                class="btn btn-secondary btn-sm" style="min-width:38px;">
+                                            ${n}
+                                        </button>
+                                    `).join('')}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="form-label">Комментарий (необязательно)</label>
+                                <input type="text" id="markCommentInput" class="form-input"
+                                       placeholder="Например: работа на уроке, ответ у доски" />
+                            </div>
                         </div>
-                    </div>
-
-                    <div>
-                        <label class="form-label">Комментарий (необязательно)</label>
-                        <input type="text" id="markCommentInput" class="form-input"
-                               placeholder="Например: работа на уроке, ответ у доски" />
                     </div>
                 </div>
 
@@ -2158,20 +2217,15 @@ function openMarkModal(studentId, studentName, lessonDate, entryId) {
                                 title="Отметить пропуск буквой «н»">
                             <i class="fas fa-user-slash"></i> Н (пропуск)
                         </button>
-                        ${entryId ? `
-                        <button type="button" onclick="deleteMarkEntry(${entryId}, ${studentId})"
-                                class="btn btn-danger">
-                            <i class="fas fa-trash"></i>
-                        </button>` : ''}
                     </div>
                     <div class="flex gap-2">
                         <button type="button" class="btn btn-secondary"
                                 onclick="document.getElementById('markModal').remove()">
-                            Отмена
+                            Закрыть
                         </button>
                         <button type="button" onclick="saveMarkFromInput(${studentId}, '${lessonDate}')"
                                 class="btn btn-primary">
-                            <i class="fas fa-save"></i> Сохранить
+                            <i class="fas fa-plus"></i> Добавить
                         </button>
                     </div>
                 </div>
@@ -2186,21 +2240,6 @@ function openMarkModal(studentId, studentName, lessonDate, entryId) {
 function setMarkInput(val) {
     const inp = document.getElementById('markValueInput');
     if (inp) inp.value = val;
-}
-
-function optimisticJournalCell(studentId, lessonDate, points, isAbsent) {
-    const cell = document.querySelector(`td.journal-cell[data-student-id="${studentId}"][data-lesson-date="${lessonDate}"]`);
-    if (!cell) return;
-    cell.classList.remove('has-mark', 'absent');
-    if (isAbsent) {
-        cell.innerHTML = '<span class="journal-mark-absent">н</span>';
-        cell.classList.add('has-mark', 'absent');
-    } else if (points !== null) {
-        cell.innerHTML = `<span class="journal-mark">${points}</span>`;
-        cell.classList.add('has-mark');
-    } else {
-        cell.innerHTML = '<span class="journal-mark-empty">·</span>';
-    }
 }
 
 async function saveMarkFromInput(studentId, lessonDate) {
@@ -2229,9 +2268,6 @@ async function saveMark(studentId, lessonDate, type, pointsOverride, commentOver
         comment = null;
     }
 
-    optimisticJournalCell(studentId, lessonDate, points, type === 'absent');
-    document.getElementById('markModal')?.remove();
-
     const res = await api('/api/teacher/journal', {
         method: 'POST',
         body: JSON.stringify({
@@ -2246,21 +2282,27 @@ async function saveMark(studentId, lessonDate, type, pointsOverride, commentOver
 
     if (!res.ok) {
         alert(res.data?.message || 'Ошибка сохранения');
-        await loadJournal(state.journalGroup);
         return;
     }
 
     await loadJournal(state.journalGroup);
+    const student = _journalStudents.find(st => Number(st.id) === Number(studentId));
+    const studentName = student ? student.username : '';
+    openMarkModal(studentId, studentName, lessonDate);
 }
 
-async function deleteMarkEntry(entryId, studentId) {
-    document.getElementById('markModal')?.remove();
+async function deleteMarkEntry(entryId, studentId, lessonDate) {
     const res = await api(`/api/teacher/journal/${entryId}`, { method: 'DELETE' });
     if (!res.ok) {
         alert('Не удалось удалить отметку');
         return;
     }
     await loadJournal(state.journalGroup);
+    const student = _journalStudents.find(st => Number(st.id) === Number(studentId));
+    const studentName = student ? student.username : '';
+    if (lessonDate) {
+        openMarkModal(studentId, studentName, lessonDate);
+    }
 }
 
 // ---- Календарь добавления нескольких дат занятий ----
@@ -2719,6 +2761,7 @@ function render() {
             case 'teacher-students': return renderTeacherStudents();
             case 'teacher-materials': return renderTeacherMaterials();
             case 'teacher-submissions': return renderTeacherSubmissions();
+            case 'teacher-leaderboard': return renderTeacherLeaderboard();
             default:
                 return state.role === 'teacher'
                     ? renderTeacherMaterials()
@@ -2744,6 +2787,7 @@ function render() {
         else if (state.currentPage === 'teacher-students') loadJournal(state.teacherGroupFilter || '3-1');
         else if (state.currentPage === 'teacher-materials') loadTeacherMaterials();
         else if (state.currentPage === 'teacher-submissions') loadSubmissions();
+        else if (state.currentPage === 'teacher-leaderboard') loadTeacherLeaderboard();
     }
 
     bindForms();

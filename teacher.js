@@ -1589,6 +1589,119 @@ async function checkSubmission(rowId, studentId, activityId, checkedValue) {
     }
 }
 
+// ============ РЕЙТИНГ (ПРЕПОДАВАТЕЛЬ) ============
+let _teacherLeaderboardMode = 'experience';
+
+function renderTeacherLeaderboard() {
+    const groups = ['3-1', '3-2', '4-1'];
+    const activeGroup = state.teacherGroupFilter || '3-1';
+    const mode = _teacherLeaderboardMode || 'experience';
+
+    const tabsHtml = groups.map(g => `
+        <button onclick="setTeacherLeaderboardGroup('${g}')"
+                data-group="${g}"
+                class="tab-btn teacher-leaderboard-tab ${activeGroup === g ? 'active' : ''}">
+            <i class="fas fa-users"></i> Группа ${g.replace('-', '.')}
+        </button>
+    `).join('');
+
+    const modeBtn = (m, icon, label) => `
+        <button onclick="setTeacherLeaderboardMode('${m}')"
+                class="tab-btn ${mode === m ? 'active' : ''}">
+            <i class="fas ${icon}"></i> ${label}
+        </button>
+    `;
+
+    return `
+        <div class="page-wrap fade-in" style="max-width: 780px;">
+            <div class="page-header">
+                <div class="page-header-icon" style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); color: #fff;">
+                    <i class="fas fa-trophy"></i>
+                </div>
+                <div class="page-header-text">
+                    <h1>Рейтинг группы</h1>
+                    <p>Опыт (XP) и баллы журнала</p>
+                </div>
+            </div>
+
+            <div class="flex gap-2 mb-4 flex-wrap">${tabsHtml}</div>
+
+            <div class="flex gap-2 mb-6 flex-wrap">
+                ${modeBtn('experience', 'fa-bolt', 'По опыту')}
+                ${modeBtn('points', 'fa-star', 'По баллам')}
+            </div>
+
+            <div id="teacherLeaderboardContent" class="space-y-3">
+                <div class="card p-4"><div class="skeleton skeleton-line" style="width:30%;"></div></div>
+                <div class="card p-4"><div class="skeleton skeleton-line" style="width:40%;"></div></div>
+            </div>
+        </div>
+    `;
+}
+
+function setTeacherLeaderboardGroup(group) {
+    state.teacherGroupFilter = group;
+    document.querySelectorAll('.teacher-leaderboard-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.group === group);
+    });
+    loadTeacherLeaderboard();
+}
+
+function setTeacherLeaderboardMode(mode) {
+    _teacherLeaderboardMode = mode;
+    render();
+}
+
+async function loadTeacherLeaderboard() {
+    const container = document.getElementById('teacherLeaderboardContent');
+    if (!container) return;
+
+    const group = state.teacherGroupFilter || '3-1';
+    const { ok, data } = await api(`/api/teacher/leaderboard/${group}`);
+    if (!ok) {
+        container.innerHTML = `
+            <div class="panel p-8 text-center" style="color:var(--coral-500);">
+                <i class="fas fa-exclamation-triangle text-3xl mb-2"></i>
+                <div class="font-bold">Не удалось загрузить рейтинг</div>
+            </div>`;
+        return;
+    }
+
+    const mode = _teacherLeaderboardMode || 'experience';
+    const list = mode === 'points'
+        ? (Array.isArray(data.by_points) ? data.by_points : [])
+        : (Array.isArray(data.by_experience) ? data.by_experience : []);
+
+    if (!list.length) {
+        container.innerHTML = emptyState('fa-users', 'Пока никого нет', 'В этой группе ещё нет студентов');
+        return;
+    }
+
+    const medals = ['🥇', '🥈', '🥉'];
+    container.innerHTML = list.map((s, i) => {
+        const isXP = mode === 'experience';
+        const valueHtml = isXP
+            ? `<div class="font-extrabold text-lg" style="color:var(--rose-500); line-height:1;">${Number(s.experience) || 0}</div>
+               <div class="text-[10px] uppercase tracking-wider text-mute font-bold">XP</div>`
+            : `<div class="font-extrabold text-lg" style="color:var(--lav-500); line-height:1;">${Number(s.journal_points) || 0}</div>
+               <div class="text-[10px] uppercase tracking-wider text-mute font-bold">Баллы · оценка ${Number(s.grade) || 0}</div>`;
+
+        return `
+            <div class="card p-4 flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg shrink-0"
+                     style="${i < 3 ? 'background: linear-gradient(135deg, var(--rose-100), var(--rose-200)); color:var(--rose-600);' : 'background:var(--cream-100); color:var(--mute);'}">
+                    ${i < 3 ? medals[i] : i + 1}
+                </div>
+                <div class="grow">
+                    <div class="font-bold text-ink truncate">${escapeHtml(s.username || '')}</div>
+                </div>
+                <div class="text-right shrink-0">
+                    ${valueHtml}
+                </div>
+            </div>`;
+    }).join('');
+}
+
 // ============ ЗАПУСК ПРИЛОЖЕНИЯ ============
 async function initApp() {
     injectCustomStyles();
