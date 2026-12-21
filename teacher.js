@@ -59,6 +59,14 @@ function setTeacherGroup(group) {
     renderTeacherMaterialsContent();
 }
 
+// Natural sort для заголовков вида "Тест: 10. ..." — числа сравниваются как числа
+function naturalTitleSort(a, b) {
+    return String(a.title || '').localeCompare(String(b.title || ''), 'ru', {
+        numeric: true,
+        sensitivity: 'base'
+    });
+}
+
 // ---- Модалка «Добавить лекцию» ----
 function openAddLectureModal() {
     document.getElementById('addLectureModal')?.remove();
@@ -546,6 +554,10 @@ function renderTeacherMaterialsContent() {
              Number(a.semester) === semester &&
              Number(a.is_deleted) !== 1
     );
+
+    // Natural sort: "Тест: 10. ..." идёт после "Тест: 9. ...", а не после "Тест: 1. ..."
+    lecs.sort(naturalTitleSort);
+    acts.sort(naturalTitleSort);
 
     const lecsHtml = lecs.length
         ? lecs.map(l => renderTeacherLectureItem(l)).join('')
