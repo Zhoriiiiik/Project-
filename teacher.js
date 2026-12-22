@@ -2360,6 +2360,12 @@ async function loadTeacherLeaderboard() {
 // ============ III.A: СЦЕНАРИЙ ЗАНЯТИЯ ДЛЯ ГРУППЫ ============
 let _scenarioPublishedUrl = null;
 
+// Хелпер для datetime-local (патч: рядом с formatLessonDate)
+function localDateTimeStr(d = new Date()) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function openScenarioModal() {
     document.getElementById('scenarioModal')?.remove();
     _scenarioPublishedUrl = null;
@@ -2367,9 +2373,9 @@ function openScenarioModal() {
     const group = state.teacherGroupFilter || '3-1';
     const [course, semester] = group.split('-').map(Number);
 
-    const lectures = _allLectures.filter(l => Number(l.course) === course && Number(l.semester) === semester);
-    const tests = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester && (a.type === 'test' || a.type === 'quiz'));
-    const tasks = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester && a.type === 'custom');
+    const lectures = _allLectures.filter(l => Number(l.course) === course && Number(l.semester) === semester).sort(naturalTitleSort);
+    const tests = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester && (a.type === 'test' || a.type === 'quiz')).sort(naturalTitleSort);
+    const tasks = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester && a.type === 'custom').sort(naturalTitleSort);
 
     const lecOptions = lectures.map(l => `<option value="${l.id}">${escapeHtml(l.title)}</option>`).join('');
     const testOptions = tests.map(t => `<option value="${t.id}">${escapeHtml(t.title)}</option>`).join('');
@@ -2403,8 +2409,8 @@ function openScenarioModal() {
                     </div>
 
                     <div class="form-group mb-0">
-                        <label class="form-label">Дата занятия</label>
-                        <input type="date" id="scenarioDate" class="form-input" value="${todayISO()}" />
+                        <label class="form-label">Начало занятия</label>
+                        <input type="datetime-local" id="scenarioDate" class="form-input" value="${localDateTimeStr()}" />
                     </div>
 
                     <div class="form-group mb-0">
@@ -2570,6 +2576,10 @@ function openScenarioAsStudentPreview() {
                                 до ${escapeHtml(formatDate(deadline))}
                             </div>` : ''}
                         </div>
+                        <div class="mb-4 p-3 rounded-xl text-center text-sm"
+                             style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
+                            <i class="fas fa-check-circle"></i> Студент нажимает «Принял» → появляются чекбоксы
+                        </div>
                         <ol class="prep-steps">
                             ${lectureTitle && lectureTitle !== '— не включать —' ? `
                                 <li class="prep-step">
@@ -2593,6 +2603,12 @@ function openScenarioAsStudentPreview() {
                                     </div>
                                 </li>` : ''}
                         </ol>
+                        <div class="mt-4 space-y-2">
+                            ${lectureTitle && lectureTitle !== '— не включать —' ? `<div class="flex items-center gap-2 text-sm"><i class="far fa-square"></i> Открыл лекцию</div>` : ''}
+                            ${testTitle && testTitle !== '— не включать —' ? `<div class="flex items-center gap-2 text-sm"><i class="far fa-square"></i> Решил тест</div>` : ''}
+                            ${taskTitle && taskTitle !== '— не включать —' ? `<div class="flex items-center gap-2 text-sm"><i class="far fa-square"></i> Отправил задачу</div>` : ''}
+                            <div class="text-xs text-mute mt-2">Отмечено: 0 из ${[lectureTitle, testTitle, taskTitle].filter(t => t && t !== '— не включать —').length} · «Выполнено» — когда все галочки</div>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -2814,8 +2830,8 @@ function renderPrepPlanSteps() {
     if (!box || !_prepPlanDraft) return;
     const group = _prepPlanDraft.group;
     const [course, semester] = group.split('-').map(Number);
-    const lecs = _allLectures.filter(l => Number(l.course) === course && Number(l.semester) === semester);
-    const acts = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester);
+    const lecs = _allLectures.filter(l => Number(l.course) === course && Number(l.semester) === semester).sort(naturalTitleSort);
+    const acts = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester).sort(naturalTitleSort);
 
     box.innerHTML = _prepPlanDraft.steps.map((st, i) => {
         const isLec = st.type === 'lecture';

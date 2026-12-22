@@ -123,6 +123,9 @@ let _calSelectedDates = new Set();
 // Текущая загруженная активность (для retry тестов без перезапроса)
 let _currentActivityData = null;
 
+// 🔧 NEW: ID сценария, из которого пришли в лекцию/активность
+let _currentScenarioId = null;
+
 // 🔧 NEW: метаданные текущей лекции (для заметок на полях)
 let _currentLectureMeta = null;
 
@@ -322,7 +325,8 @@ function formatDate(dateStr) {
 
 function formatLessonDate(dateStr) {
     if (!dateStr) return '';
-    const [y, m, d] = String(dateStr).split('-');
+    const datePart = String(dateStr).split(/[T ]/)[0];
+    const [y, m, d] = datePart.split('-');
     if (!y || !m || !d) return dateStr;
     return `${d}.${m}.${y}`;
 }
@@ -1624,6 +1628,11 @@ async function renderPdfInModal(url) {
 function closeLectureModal() {
     const m = document.getElementById('lectureModal');
     if (m) m.remove();
+    if (_currentScenarioId) {
+        const sid = _currentScenarioId;
+        _currentScenarioId = null;
+        openScenarioById(sid).catch(() => {});
+    }
 }
 
 // 🔧 NEW (III.C): модалка заметки/вопроса к лекции
@@ -1829,6 +1838,9 @@ function renderActivityGrid() {
 function renderActivityPage() {
     return `
         <div class="page-wrap fade-in" style="max-width: 960px;">
+            ${_currentScenarioId ? `<button onclick="openScenarioById(${_currentScenarioId})" class="btn btn-secondary btn-sm mb-4">
+                <i class="fas fa-arrow-left"></i> Назад к занятию
+            </button>` : ''}
             <button onclick="navigate('materials')" class="btn btn-ghost btn-sm mb-4">
                 <i class="fas fa-arrow-left"></i> Назад к материалам
             </button>
@@ -2649,12 +2661,45 @@ async function openScenarioById(id) {
         return;
     }
     const sc = res.data.scenario;
+    const progress = res.data.progress || null;
+
+    const now = Date.now();
+    let timeStatus = 'active';
+    if (sc.date) {
+        const start = new Date(sc.date).getTime();
+        if (!isNaN(start) && now < start) timeStatus = 'not_started';
+    }
+    if (sc.deadline) {
+        const end = new Date(sc.deadline).getTime();
+        if (!isNaN(end) && now > end) timeStatus = 'ended';
+    }
+
+    const items = [];
+    if (sc.lecture) items.push({
+        key: 'lecture', icon: 'fa-book', title: sc.lecture.title,
+        done: !!(progress?.lecture_opened),
+        action: `openScenarioLecture(${id}, ${sc.lecture.id})`, actionLabel: 'Открыть'
+    });
+    if (sc.test) items.push({
+        key: 'test', icon: 'fa-square-check', title: sc.test.title,
+        done: !!(progress?.test_done),
+        action: `openScenarioActivity(${id}, ${sc.test.id})`, actionLabel: 'Пройти'
+    });
+    if (sc.task) items.push({
+        key: 'task', icon: 'fa-pen-fancy', title: sc.task.title,
+        done: !!(progress?.task_done),
+        action: `openScenarioActivity(${id}, ${sc.task.id})`, actionLabel: 'Открыть'
+    });
+
+    const allDone = items.length > 0 && items.every(it => it.done);
+    const doneCount = items.filter(it => it.done).length;
+
     document.getElementById('scenarioPublicModal')?.remove();
     const modal = document.createElement('div');
     modal.id = 'scenarioPublicModal';
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) document.getElementById('scenarioPublicModal').remove()">
-            <div class="modal" style="max-width:560px;">
+            <div class="modal" style="max-width:600px;">
                 <div class="modal-header">
                     <div class="flex items-center gap-3">
                         <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:var(--lav-100); color:var(--lav-500);">
@@ -2662,20 +2707,79 @@ async function openScenarioById(id) {
                         </div>
                         <div>
                             <h2 style="margin:0;">Занятие ${escapeHtml(formatLessonDate(sc.date))}</h2>
-                            <div class="text-xs text-mute">Группа ${escapeHtml(String(sc.group_label||'').replace('-', '.'))}</div>
+                            <div class="text-xs text-mute">Группа ${escapeHtml(String(sc.group_label||'').replace('-','.'))}</div>
                         </div>
                     </div>
                     <button class="btn-icon" onclick="document.getElementById('scenarioPublicModal').remove()"><i class="fas fa-times"></i></button>
                 </div>
                 <div class="modal-body space-y-3">
-                    ${sc.lecture ? `<div class="prep-step"><div class="prep-step-icon"><i class="fas fa-book"></i></div><div class="prep-step-main"><div class="prep-step-title">${escapeHtml(sc.lecture.title)}</div></div><button class="prep-step-action" onclick="document.getElementById('scenarioPublicModal').remove(); ${state.isAuthenticated ? `openLecture(${sc.lecture.id})` : `navigate('login')`}">Открыть <i class="fas fa-arrow-right"></i></button></div>` : ''}
-                    ${sc.test ? `<div class="prep-step"><div class="prep-step-icon"><i class="fas fa-square-check"></i></div><div class="prep-step-main"><div class="prep-step-title">${escapeHtml(sc.test.title)}</div></div><button class="prep-step-action" onclick="document.getElementById('scenarioPublicModal').remove(); ${state.isAuthenticated ? `openActivityCard(${sc.test.id})` : `navigate('login')`}">Пройти <i class="fas fa-arrow-right"></i></button></div>` : ''}
-                    ${sc.task ? `<div class="prep-step"><div class="prep-step-icon"><i class="fas fa-pen-fancy"></i></div><div class="prep-step-main"><div class="prep-step-title">${escapeHtml(sc.task.title)}</div></div><button class="prep-step-action" onclick="document.getElementById('scenarioPublicModal').remove(); ${state.isAuthenticated ? `openActivityCard(${sc.task.id})` : `navigate('login')`}">Открыть <i class="fas fa-arrow-right"></i></button></div>` : ''}
+                    ${sc.date ? `<div class="text-xs text-mute"><i class="fas fa-play"></i> Начало: ${escapeHtml(formatDate(sc.date))}</div>` : ''}
+                    ${sc.deadline ? `<div class="text-xs text-mute"><i class="fas fa-stop"></i> Окончание: ${escapeHtml(formatDate(sc.deadline))}</div>` : ''}
+                    ${timeStatus === 'not_started' ? `<div class="p-3 rounded-xl text-sm" style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);"><i class="fas fa-clock"></i> Занятие начнётся ${escapeHtml(formatDate(sc.date))}</div>` : ''}
+                    ${timeStatus === 'ended' ? `<div class="p-3 rounded-xl text-sm" style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);"><i class="fas fa-times-circle"></i> Время занятия истекло</div>` : ''}
+                    ${!state.isAuthenticated ? `<div class="p-3 rounded-xl text-sm" style="background:var(--lav-50); border:1px solid var(--lav-200); color:var(--lav-700);"><i class="fas fa-info-circle"></i> Войдите как студент, чтобы принять занятие.</div>` : ''}
+                    ${state.isAuthenticated && state.role === 'student' && !progress?.accepted ? `
+                        <button onclick="acceptScenario(${id})" class="btn btn-primary btn-lg btn-block">
+                            <i class="fas fa-check"></i> Принял
+                        </button>` : ''}
+                    ${progress?.accepted ? `
+                        <div class="p-3 rounded-xl text-sm" style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
+                            <i class="fas fa-check-circle"></i> Вы приняли занятие
+                            ${progress.accepted_at ? ` · ${escapeHtml(formatDate(progress.accepted_at))}` : ''}
+                        </div>
+                        <div class="space-y-2 mt-3">
+                            ${items.map(it => `
+                                <div class="prep-step" style="opacity:${it.done ? 0.7 : 1};">
+                                    <div class="prep-step-icon">
+                                        ${it.done ? '<i class="fas fa-check-circle" style="color:var(--mint-500);"></i>' : `<i class="fas ${it.icon}"></i>`}
+                                    </div>
+                                    <div class="prep-step-main">
+                                        <div class="prep-step-title">${escapeHtml(it.title)}</div>
+                                        ${it.done ? '<div class="text-xs" style="color:var(--mint-500);">Выполнено</div>' : ''}
+                                    </div>
+                                    ${!it.done && timeStatus === 'active' ? `
+                                        <button class="prep-step-action" onclick="${it.action}">
+                                            ${escapeHtml(it.actionLabel)} <i class="fas fa-arrow-right"></i>
+                                        </button>` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                        ${allDone ? `
+                            <div class="p-4 rounded-xl text-center" style="background:var(--mint-50); border:2px solid var(--mint-300); color:var(--mint-500);">
+                                <div class="text-3xl mb-1">🎉</div>
+                                <div class="font-bold">Занятие выполнено полностью!</div>
+                            </div>` : `
+                            <div class="text-xs text-mute text-center mt-2">Отмечено: ${doneCount} из ${items.length}</div>`}
+                    ` : ''}
                 </div>
-                <div class="modal-footer"><button class="btn btn-secondary" onclick="document.getElementById('scenarioPublicModal').remove()">Закрыть</button></div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="document.getElementById('scenarioPublicModal').remove()">Закрыть</button>
+                </div>
             </div>
         </div>`;
     document.body.appendChild(modal);
+}
+
+async function acceptScenario(id) {
+    const res = await api(`/api/scenario/${id}/accept`, { method: 'POST' });
+    if (!res.ok) {
+        alert(res.data?.message || 'Не удалось принять');
+        return;
+    }
+    await openScenarioById(id);
+}
+
+async function openScenarioLecture(scenarioId, lectureId) {
+    _currentScenarioId = scenarioId;
+    await api(`/api/scenario/${scenarioId}/lecture-opened`, { method: 'POST' });
+    document.getElementById('scenarioPublicModal')?.remove();
+    await openLecture(lectureId);
+}
+
+function openScenarioActivity(scenarioId, activityId) {
+    _currentScenarioId = scenarioId;
+    document.getElementById('scenarioPublicModal')?.remove();
+    openActivityCard(activityId);
 }
 
 // ============ РЕЙТИНГ ============

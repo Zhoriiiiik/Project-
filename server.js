@@ -221,6 +221,10 @@ function calcGrade(points) {
     return Math.min(10, Math.floor(p / 10));
 }
 
+function normalizeGroup(g) {
+    return String(g || '').replace('.', '-').trim();
+}
+
 function parseSqlTs(str) {
     if (!str) return null;
     const s = String(str);
@@ -415,6 +419,21 @@ async function ensureJournalTable() {
                 )
             `,
             args: []
+        },
+
+        // 🔧 NEW: принятие сценария студентом (QR-флоу)
+        {
+            sql: `
+                CREATE TABLE IF NOT EXISTS scenario_acceptances (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scenario_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    accepted_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    lecture_opened_at DATETIME,
+                    UNIQUE(scenario_id, student_id)
+                )
+            `,
+            args: []
         }
     ]);
 
@@ -468,6 +487,14 @@ async function ensureJournalTable() {
     try {
         await db.execute({
             sql: `UPDATE completions SET first_submitted_at = COALESCE(first_submitted_at, completed_at, CURRENT_TIMESTAMP) WHERE first_submitted_at IS NULL`,
+            args: []
+        });
+    } catch (e) {}
+
+    // 🔧 NEW: миграция attempt_number для существующих БД
+    try {
+        await db.execute({
+            sql: 'ALTER TABLE question_attempts ADD COLUMN attempt_number INTEGER NOT NULL DEFAULT 1',
             args: []
         });
     } catch (e) {}
@@ -2051,7 +2078,7 @@ app.get('/api/lecture-notes', requireAuth(['student', 'teacher']), async (req, r
 
 // ========== ПЛАН ПОДГОТОВКИ К СЛЕДУЮЩЕЙ ПАРЕ ==========
 app.get('/api/teacher/prep-plan/:group', requireTeacher, async (req, res) => {
-    const group = String(req.params.group || '');
+    const group = normalizeGroup(req.params.group);
     const { rows } = await db.execute({
         sql: 'SELECT * FROM prep_plans WHERE group_label = ?',
         args: [group]
@@ -2070,9 +2097,10 @@ app.get('/api/teacher/prep-plan/:group', requireTeacher, async (req, res) => {
 });
 
 app.post('/api/teacher/prep-plan', requireTeacher, async (req, res) => {
-    const { group, title, date, steps } = req.body || {};
+    const { group: rawGroup, title, date, steps } = req.body || {};
+    const group = normalizeGroup(rawGroup);
     if (!group) return res.status(400).json({ message: 'Неверная группа' });
-    const [c, s] = String(group).split('-').map(Number);
+    const [c, s] = group.split('-').map(Number);
     if (![3, 4].includes(c) || ![1, 2].includes(s)) {
         return res.status(400).json({ message: 'Неверная группа' });
     }
@@ -2088,23 +2116,28 @@ app.post('/api/teacher/prep-plan', requireTeacher, async (req, res) => {
           }))
         : [];
 
-    await db.execute({
-        sql: `
-            INSERT INTO prep_plans (group_label, title, date, steps_json, updated_at)
-            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(group_label) DO UPDATE SET
-                title = excluded.title,
-                date = excluded.date,
-                steps_json = excluded.steps_json,
-                updated_at = CURRENT_TIMESTAMP
-        `,
-        args: [
-            String(group),
-            String(title || 'Подготовка к следующей паре').trim(),
-            date ? String(date) : null,
-            JSON.stringify(cleanSteps)
-        ]
-    });
+    try {
+        await db.execute({
+            sql: `
+                INSERT INTO prep_plans (group_label, title, date, steps_json, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(group_label) DO UPDATE SET
+                    title = excluded.title,
+                    date = excluded.date,
+                    steps_json = excluded.steps_json,
+                    updated_at = CURRENT_TIMESTAMP
+            `,
+            args: [
+                String(group),
+                String(title || 'Подготовка к следующей паре').trim(),
+                date ? String(date) : null,
+                JSON.stringify(cleanSteps)
+            ]
+        });
+    } catch (err) {
+        console.error('prep-plan save error:', err);
+        return res.status(500).json({ message: 'Ошибка сохранения плана: ' + (err.message || 'unknown') });
+    }
     res.json({ message: 'OK' });
 });
 
@@ -2135,43 +2168,77 @@ app.get('/scenario/:id', (req, res) => {
 app.get('/api/scenario/:id', async (req, res) => {
     const id = Number(req.params.id);
     if (!id) return res.status(400).json({ message: 'Неверный ID' });
-    const { rows } = await db.execute({
-        sql: 'SELECT * FROM scenarios WHERE id = ?',
-        args: [id]
-    });
+    const { rows } = await db.execute({ sql: 'SELECT * FROM scenarios WHERE id = ?', args: [id] });
     if (!rows[0]) return res.status(404).json({ message: 'Сценарий не найден' });
     const sc = rows[0];
     const out = {
-        id: sc.id,
-        group_label: sc.group_label,
-        date: sc.date,
-        deadline: sc.deadline,
-        lecture: null,
-        test: null,
-        task: null
+        id: sc.id, group_label: sc.group_label, date: sc.date, deadline: sc.deadline,
+        lecture: null, test: null, task: null
     };
     if (sc.lecture_id) {
-        const lr = await db.execute({
-            sql: 'SELECT id, title, file_name FROM lectures WHERE id = ?',
-            args: [sc.lecture_id]
-        });
+        const lr = await db.execute({ sql: 'SELECT id, title, file_name FROM lectures WHERE id = ?', args: [sc.lecture_id] });
         if (lr.rows[0]) out.lecture = lr.rows[0];
     }
     if (sc.test_id) {
-        const ar = await db.execute({
-            sql: 'SELECT id, title, type, xp FROM activities WHERE id = ?',
-            args: [sc.test_id]
-        });
+        const ar = await db.execute({ sql: 'SELECT id, title, type, xp FROM activities WHERE id = ?', args: [sc.test_id] });
         if (ar.rows[0]) out.test = ar.rows[0];
     }
     if (sc.task_id) {
-        const ar = await db.execute({
-            sql: 'SELECT id, title, type, xp FROM activities WHERE id = ?',
-            args: [sc.task_id]
-        });
+        const ar = await db.execute({ sql: 'SELECT id, title, type, xp FROM activities WHERE id = ?', args: [sc.task_id] });
         if (ar.rows[0]) out.task = ar.rows[0];
     }
-    res.json({ scenario: out });
+
+    // Прогресс студента, если авторизован
+    let progress = null;
+    const token = tokenOf(req);
+    if (token) {
+        const { rows: sess } = await db.execute({
+            sql: 'SELECT user_id, role, expires FROM sessions WHERE token = ?', args: [token]
+        });
+        if (sess[0] && sess[0].role === 'student' && Number(sess[0].expires) > Date.now()) {
+            const userId = Number(sess[0].user_id);
+            const { rows: acc } = await db.execute({
+                sql: 'SELECT * FROM scenario_acceptances WHERE scenario_id = ? AND student_id = ?',
+                args: [id, userId]
+            });
+            const accepted = acc.length > 0;
+            const lectureOpened = !!(acc[0] && acc[0].lecture_opened_at);
+
+            let testDone = false;
+            if (sc.test_id) {
+                const { rows: tc } = await db.execute({
+                    sql: 'SELECT checked FROM completions WHERE student_id = ? AND activity_id = ?',
+                    args: [userId, sc.test_id]
+                });
+                testDone = !!(tc[0] && Number(tc[0].checked) === 1);
+            }
+            let taskDone = false;
+            if (sc.task_id) {
+                const { rows: tc } = await db.execute({
+                    sql: 'SELECT checked FROM completions WHERE student_id = ? AND activity_id = ?',
+                    args: [userId, sc.task_id]
+                });
+                taskDone = tc.length > 0; // любая отправка считается
+            }
+
+            const allDone = accepted &&
+                (!sc.lecture_id || lectureOpened) &&
+                (!sc.test_id || testDone) &&
+                (!sc.task_id || taskDone);
+
+            progress = {
+                accepted,
+                accepted_at: acc[0]?.accepted_at || null,
+                lecture_opened: lectureOpened,
+                lecture_opened_at: acc[0]?.lecture_opened_at || null,
+                test_done: testDone,
+                task_done: taskDone,
+                completed: allDone
+            };
+        }
+    }
+
+    res.json({ scenario: out, progress });
 });
 
 // ========== АКТИВНОСТИ ==========
@@ -3203,19 +3270,45 @@ app.get('/api/teacher/activities/:id/analytics', requireTeacher, async (req, res
     res.json({ questions, attempts_mode: mode });
 });
 
+// 🔧 NEW: принятие сценария студентом (QR-флоу)
+app.post('/api/scenario/:id/accept', requireStudent, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ message: 'Неверный ID' });
+    const { rows: sc } = await db.execute({ sql: 'SELECT * FROM scenarios WHERE id = ?', args: [id] });
+    if (!sc[0]) return res.status(404).json({ message: 'Сценарий не найден' });
+    const meta = await getStudentMeta(req.userId);
+    if (!meta || meta.group_label !== sc[0].group_label) {
+        return res.status(403).json({ message: 'Сценарий для другой группы' });
+    }
+    await db.execute({
+        sql: 'INSERT OR IGNORE INTO scenario_acceptances (scenario_id, student_id) VALUES (?, ?)',
+        args: [id, req.userId]
+    });
+    res.json({ message: 'OK', accepted: true });
+});
+
+// 🔧 NEW: отметка открытия лекции по сценарию
+app.post('/api/scenario/:id/lecture-opened', requireStudent, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ message: 'Неверный ID' });
+    await db.execute({
+        sql: `UPDATE scenario_acceptances SET lecture_opened_at = CURRENT_TIMESTAMP
+              WHERE scenario_id = ? AND student_id = ? AND lecture_opened_at IS NULL`,
+        args: [id, req.userId]
+    });
+    res.json({ message: 'OK' });
+});
+
 // 🔧 III.A: сценарий занятия для группы
 app.post('/api/teacher/scenario', requireTeacher, async (req, res) => {
-    const { group, date, lecture_id, test_id, task_id, deadline } = req.body || {};
-
-    if (!group) {
-        return res.status(400).json({ message: 'Неверная группа' });
-    }
-    const [c, s] = String(group).split('-').map(Number);
+    const { group: rawGroup, date, lecture_id, test_id, task_id, deadline } = req.body || {};
+    const group = normalizeGroup(rawGroup);
+    if (!group) return res.status(400).json({ message: 'Неверная группа' });
+    const [c, s] = group.split('-').map(Number);
     if (![3, 4].includes(c) || ![1, 2].includes(s)) {
         return res.status(400).json({ message: 'Неверная группа' });
     }
-
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+    if (!date || !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(String(date))) {
         return res.status(400).json({ message: 'Неверная дата' });
     }
 
