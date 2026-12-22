@@ -37,6 +37,9 @@ function renderTeacherMaterials() {
                     <button onclick="openScenarioModal()" class="btn btn-secondary">
                         <i class="fas fa-calendar-check"></i> Сценарий занятия
                     </button>
+                    <button onclick="openScenariosListModal()" class="btn btn-secondary">
+                        <i class="fas fa-list"></i> Список сценариев
+                    </button>
                     <button onclick="openAddLectureModal()" class="btn btn-secondary">
                         <i class="fas fa-book"></i> Добавить лекцию
                     </button>
@@ -2442,6 +2445,11 @@ function openScenarioModal() {
                         <input type="datetime-local" id="scenarioDeadline" class="form-input" />
                     </div>
 
+                    <div class="form-group mb-0">
+                        <label class="form-label">XP за полное выполнение</label>
+                        <input type="number" id="scenarioXp" class="form-input" value="20" min="0" max="1000" />
+                    </div>
+
                     <div id="scenarioPublishedBox" class="hidden"></div>
                 </div>
                 <div class="modal-footer" style="justify-content: space-between;">
@@ -2476,6 +2484,7 @@ async function publishScenario() {
     const testId = document.getElementById('scenarioTest')?.value || null;
     const taskId = document.getElementById('scenarioTask')?.value || null;
     const deadline = document.getElementById('scenarioDeadline')?.value || null;
+    const xp = Number(document.getElementById('scenarioXp')?.value) || 0;
 
     if (!lectureId && !testId && !taskId) {
         alert('Выберите хотя бы один материал');
@@ -2488,7 +2497,8 @@ async function publishScenario() {
         lecture_id: lectureId ? Number(lectureId) : null,
         test_id: testId ? Number(testId) : null,
         task_id: taskId ? Number(taskId) : null,
-        deadline
+        deadline,
+        xp
     };
 
     const res = await api('/api/teacher/scenario', {
@@ -2497,7 +2507,9 @@ async function publishScenario() {
     });
 
     if (!res.ok) {
-        alert(res.data?.message || 'Не удалось опубликовать сценарий');
+        console.error('publishScenario error:', res);
+        const errMsg = res.data?.message || res.data?.error || `HTTP ${res.status}`;
+        alert('Не удалось опубликовать сценарий: ' + errMsg);
         return;
     }
 
@@ -2575,6 +2587,10 @@ function openScenarioAsStudentPreview() {
                                 <i class="fas fa-hourglass-half"></i>
                                 до ${escapeHtml(formatDate(deadline))}
                             </div>` : ''}
+                            ${(() => {
+                                const xp = Number(document.getElementById('scenarioXp')?.value) || 0;
+                                return xp > 0 ? `<div class="prep-plan-date" style="color:var(--rose-500);"><i class="fas fa-star"></i> +${xp} XP</div>` : '';
+                            })()}
                         </div>
                         <div class="mb-4 p-3 rounded-xl text-center text-sm"
                              style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
@@ -2621,6 +2637,110 @@ function openScenarioAsStudentPreview() {
         </div>
     `;
     document.body.appendChild(modal);
+}
+
+// 🔧 NEW: список сценариев группы для преподавателя
+async function openScenariosListModal() {
+    const group = state.teacherGroupFilter || '3-1';
+    document.getElementById('scenariosListModal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'scenariosListModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) document.getElementById('scenariosListModal').remove()">
+            <div class="modal" style="max-width: 760px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:var(--lav-100); color:var(--lav-500);">
+                            <i class="fas fa-calendar-check"></i>
+                        </div>
+                        <div>
+                            <h2 style="margin:0;">Сценарии группы ${escapeHtml(group.replace('-', '.'))}</h2>
+                            <div class="text-xs text-mute">Все созданные занятия</div>
+                        </div>
+                    </div>
+                    <button class="btn-icon" onclick="document.getElementById('scenariosListModal').remove()"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="modal-body">
+                    <div id="scenariosListContent">
+                        <div class="skeleton skeleton-line" style="width:60%;"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="document.getElementById('scenariosListModal').remove()">Закрыть</button>
+                </div>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    await loadScenariosList(group);
+}
+
+async function loadScenariosList(group) {
+    const c = document.getElementById('scenariosListContent');
+    if (!c) return;
+    const res = await api(`/api/teacher/scenarios?group=${encodeURIComponent(group)}`);
+    if (!res.ok) {
+        c.innerHTML = '<div class="text-mute">Не удалось загрузить сценарии</div>';
+        return;
+    }
+    const list = res.data.scenarios || [];
+    if (!list.length) {
+        c.innerHTML = '<div class="text-mute">Сценариев пока нет</div>';
+        return;
+    }
+    c.innerHTML = list.map(sc => `
+        <div class="p-4 rounded-xl mb-3" style="background:var(--cream-50); border:1px solid var(--line);">
+            <div class="flex justify-between items-start gap-3 flex-wrap mb-2">
+                <div class="min-w-0">
+                    <div class="font-bold text-ink">
+                        <i class="fas fa-calendar-check" style="color:var(--lav-500);"></i>
+                        Занятие ${escapeHtml(formatLessonDate(sc.date))}
+                    </div>
+                    <div class="text-xs text-mute flex items-center gap-2 flex-wrap mt-1">
+                        <span class="chip">ID ${sc.id}</span>
+                        ${sc.xp > 0 ? `<span class="badge badge-rose"><i class="fas fa-star"></i> ${sc.xp} XP</span>` : ''}
+                        ${sc.deadline ? `<span>до ${escapeHtml(formatDate(sc.deadline))}</span>` : ''}
+                    </div>
+                </div>
+                <div class="flex gap-1 shrink-0">
+                    <button class="btn btn-secondary btn-sm" onclick="copyScenarioLink(${sc.id})" title="Скопировать ссылку">
+                        <i class="fas fa-link"></i>
+                    </button>
+                    <button class="btn btn-secondary btn-sm" onclick="document.getElementById('scenariosListModal').remove(); openScenarioById(${sc.id})" title="Открыть как студент">
+                        <i class="fas fa-eye"></i>
+                    </button>
+                    <button class="btn btn-danger btn-sm" onclick="deleteScenario(${sc.id})" title="Удалить">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="text-sm text-ink space-y-1">
+                ${sc.lecture_title ? `<div><i class="fas fa-book" style="color:var(--lav-500);"></i> ${escapeHtml(sc.lecture_title)}</div>` : ''}
+                ${sc.test_title ? `<div><i class="fas fa-square-check" style="color:var(--peach-500);"></i> ${escapeHtml(sc.test_title)}</div>` : ''}
+                ${sc.task_title ? `<div><i class="fas fa-pen-fancy" style="color:var(--rose-500);"></i> ${escapeHtml(sc.task_title)}</div>` : ''}
+            </div>
+        </div>
+    `).join('');
+}
+
+function copyScenarioLink(id) {
+    const url = `${window.location.origin}/scenario/${id}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => alert('Ссылка скопирована:\n' + url));
+    } else {
+        prompt('Скопируйте ссылку:', url);
+    }
+}
+
+async function deleteScenario(id) {
+    if (!confirm('Удалить сценарий? Студенты больше не смогут его открыть по QR.')) return;
+    const res = await api(`/api/teacher/scenarios/${id}`, { method: 'DELETE' });
+    if (!res.ok) {
+        alert(res.data?.message || 'Не удалось удалить');
+        return;
+    }
+    const group = state.teacherGroupFilter || '3-1';
+    await loadScenariosList(group);
 }
 
 // ============ III.B: РАЗБОР ОШИБОК ПО ВОПРОСАМ ============

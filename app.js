@@ -1176,6 +1176,9 @@ function renderMaterialsPage() {
             <!-- 🔧 NEW (III.A): план подготовки к следующей паре -->
             <div id="prepPlanContainer" class="mb-6"></div>
 
+            <!-- 🔧 NEW: сценарии занятия от преподавателя -->
+            <div id="scenariosForStudent" class="mb-6"></div>
+
             <section class="page-section">
                 <div class="flex items-center gap-3 mb-4">
                     <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
@@ -1294,6 +1297,14 @@ async function loadMaterials() {
     const prepContainer = document.getElementById('prepPlanContainer');
     if (prepContainer) prepContainer.innerHTML = renderPrepPlan();
 
+    // 🔧 NEW: сценарии занятия от преподавателя
+    const scenRes = await api('/api/student/scenarios');
+    const scenContainer = document.getElementById('scenariosForStudent');
+    if (scenContainer) {
+        const scenarios = scenRes.ok ? (scenRes.data.scenarios || []) : [];
+        scenContainer.innerHTML = renderStudentScenarios(scenarios);
+    }
+
     // 🔧 NEW (П.10): возврат к открытой карточке
     restoreScrollIfNeeded();
 }
@@ -1350,6 +1361,65 @@ function renderPrepPlan() {
                 </div>
             </div>
             <ol class="prep-steps">${stepsHtml}</ol>
+        </div>`;
+}
+
+// 🔧 NEW: карточки сценариев для студента
+function renderStudentScenarios(scenarios) {
+    if (!Array.isArray(scenarios) || !scenarios.length) return '';
+
+    const now = Date.now();
+    const items = scenarios.map(sc => {
+        let status = 'active';
+        if (sc.completed_at) status = 'completed';
+        else if (!sc.accepted_at) status = 'new';
+        else status = 'accepted';
+
+        if (sc.deadline) {
+            const dl = new Date(String(sc.deadline).replace(' ', 'T')).getTime();
+            if (!isNaN(dl) && now > dl && status !== 'completed') status = 'expired';
+        }
+
+        const label = {
+            new: 'Новое занятие',
+            accepted: 'Вы приняли',
+            completed: 'Выполнено',
+            expired: 'Время истекло'
+        }[status];
+
+        const color = {
+            new: 'var(--rose-500)',
+            accepted: 'var(--lav-500)',
+            completed: 'var(--mint-500)',
+            expired: 'var(--coral-500)'
+        }[status];
+
+        return `
+            <div class="prep-step" style="cursor:pointer;" onclick="openScenarioById(${sc.id})">
+                <div class="prep-step-icon"><i class="fas fa-calendar-check" style="color:${color};"></i></div>
+                <div class="prep-step-main">
+                    <div class="prep-step-title">Занятие ${escapeHtml(formatLessonDate(sc.date))}</div>
+                    <div class="prep-step-meta" style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <span style="color:${color}; font-weight:600;">${label}</span>
+                        ${sc.xp > 0 ? `<span><i class="fas fa-star" style="color:var(--rose-400);"></i> ${sc.xp} XP</span>` : ''}
+                        ${sc.deadline ? `<span><i class="fas fa-hourglass-half"></i> до ${escapeHtml(formatDate(sc.deadline))}</span>` : ''}
+                    </div>
+                </div>
+                <button class="prep-step-action" onclick="event.stopPropagation(); openScenarioById(${sc.id})">
+                    Открыть <i class="fas fa-arrow-right"></i>
+                </button>
+            </div>`;
+    }).join('');
+
+    return `
+        <div class="prep-plan">
+            <div class="prep-plan-head">
+                <div class="prep-plan-title">
+                    <i class="fas fa-calendar-check" style="color:var(--rose-400);"></i>
+                    Занятия от преподавателя
+                </div>
+            </div>
+            <div class="space-y-2">${items}</div>
         </div>`;
 }
 
@@ -1871,8 +1941,7 @@ function buildCustomFormHtml(data, isEdit, editableUntil) {
         <div class="mb-4 p-3 rounded-xl text-sm"
              style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
             <i class="fas fa-info-circle"></i>
-            <b>Пояснение или фото обязательны при сдаче.</b>
-            Опишите ход решения в поле ниже или прикрепите фото — без этого работа не отправится.
+            Достаточно ввести ответ. Пояснение и фото — по желанию (помогут преподавателю).
         </div>
         <div class="form-group">
             <label class="form-label">Введите ответ:</label>
@@ -2541,12 +2610,6 @@ async function submitCustomTask(isUpdate = false) {
 
     const photoInput = document.getElementById('taskPhotoInput');
     const hasNewPhotos = photoInput && photoInput.files && photoInput.files.length;
-    const existingPhotosCount = document.querySelectorAll('#photosList img').length;
-
-    if (!explanation && !hasNewPhotos && !existingPhotosCount) {
-        alert('Прикрепите фото решения или напишите пояснение');
-        return;
-    }
 
     if (hasNewPhotos) {
         await uploadTaskPhotosFromInput(photoInput);
@@ -2714,6 +2777,7 @@ async function openScenarioById(id) {
                 </div>
                 <div class="modal-body space-y-3">
                     ${sc.date ? `<div class="text-xs text-mute"><i class="fas fa-play"></i> Начало: ${escapeHtml(formatDate(sc.date))}</div>` : ''}
+                    ${sc.xp > 0 ? `<div class="text-xs" style="color:var(--rose-500); font-weight:600;"><i class="fas fa-star"></i> +${sc.xp} XP за полное выполнение</div>` : ''}
                     ${sc.deadline ? `<div class="text-xs text-mute"><i class="fas fa-stop"></i> Окончание: ${escapeHtml(formatDate(sc.deadline))}</div>` : ''}
                     ${timeStatus === 'not_started' ? `<div class="p-3 rounded-xl text-sm" style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);"><i class="fas fa-clock"></i> Занятие начнётся ${escapeHtml(formatDate(sc.date))}</div>` : ''}
                     ${timeStatus === 'ended' ? `<div class="p-3 rounded-xl text-sm" style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);"><i class="fas fa-times-circle"></i> Время занятия истекло</div>` : ''}
