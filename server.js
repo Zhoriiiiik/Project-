@@ -3326,6 +3326,52 @@ app.delete('/api/teacher/scenarios/:id', requireTeacher, async (req, res) => {
     ]);
     res.json({ message: 'OK' });
 });
+// 🔧 NEW: редактировать сценарий
+app.put('/api/teacher/scenarios/:id', requireTeacher, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!id) return res.status(400).json({ message: 'Неверный ID' });
+
+        const { group: rawGroup, date, lecture_id, test_id, task_id, deadline, xp } = req.body || {};
+        const group = normalizeGroup(rawGroup);
+        if (!group) return res.status(400).json({ message: 'Неверная группа' });
+        const [c, s] = group.split('-').map(Number);
+        if (![3, 4].includes(c) || ![1, 2].includes(s)) {
+            return res.status(400).json({ message: 'Неверная группа' });
+        }
+        // мягкий формат даты: YYYY-MM-DD, YYYY-MM-DDTHH:MM, YYYY-MM-DDTHH:MM:SS, с пробелом вместо T
+        if (!date || !/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$/.test(String(date))) {
+            return res.status(400).json({ message: 'Неверная дата: ' + String(date) });
+        }
+        if (!lecture_id && !test_id && !task_id) {
+            return res.status(400).json({ message: 'Выберите хотя бы один материал' });
+        }
+
+        const xpValue = (xp !== undefined && xp !== null && xp !== '')
+            ? Math.max(0, Number(xp) || 0) : 0;
+
+        await db.execute({
+            sql: `UPDATE scenarios
+                  SET group_label = ?, date = ?, lecture_id = ?, test_id = ?, task_id = ?, deadline = ?, xp = ?
+                  WHERE id = ?`,
+            args: [
+                String(group),
+                String(date),
+                lecture_id ? Number(lecture_id) : null,
+                test_id ? Number(test_id) : null,
+                task_id ? Number(task_id) : null,
+                deadline ? String(deadline) : null,
+                xpValue,
+                id
+            ]
+        });
+
+        res.json({ message: 'OK' });
+    } catch (err) {
+        console.error('PUT /api/teacher/scenarios/:id error:', err);
+        return res.status(500).json({ message: 'Ошибка сохранения: ' + (err.message || 'unknown') });
+    }
+});
 
 // 🔧 NEW: список сценариев для студента (его группа)
 // FIX: sa.completed_at не существует — вычисляем completed на лету

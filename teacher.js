@@ -1,6 +1,9 @@
 // ============ ПРЕПОДАВАТЕЛЬ: МАТЕРИАЛЫ ============
 let _teacherMaterialsSearch = '';
 let _teacherMaterialsFilter = 'all';
+// 🔧 NEW: состояние редактирования сценариев
+let _editingScenarioId = null;
+let _teacherScenarios = [];
 
 function renderTeacherMaterials() {
     const groups = ['3-1', '3-2', '4-1'];
@@ -93,7 +96,8 @@ function setTeacherGroup(group) {
     document.querySelectorAll('.teacher-group-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.group === group);
     });
-    renderTeacherMaterialsContent();
+    // 🔧 NEW: подтягиваем сценарии новой группы и перерисовываем
+    loadTeacherScenarios(group).then(() => renderTeacherMaterialsContent());
 }
 
 function setTeacherMaterialsSearch(val) {
@@ -115,6 +119,16 @@ function naturalTitleSort(a, b) {
         numeric: true,
         sensitivity: 'base'
     });
+}
+
+// 🔧 NEW: загрузка сценариев для группы преподавателя (для inline-секции)
+async function loadTeacherScenarios(group) {
+    try {
+        const res = await api(`/api/teacher/scenarios?group=${encodeURIComponent(group)}`);
+        _teacherScenarios = res.ok ? (res.data.scenarios || []) : [];
+    } catch (e) {
+        _teacherScenarios = [];
+    }
 }
 
 // ---- Модалка «Добавить лекцию» ----
@@ -587,20 +601,27 @@ function updateTeacherSemesterOptions(prefix) {
 
 async function loadTeacherMaterials() {
     try {
-        const [lecRes, actRes] = await Promise.all([
+        // 🔧 NEW: параллельно тянем сценарии текущей группы
+        const group = state.teacherGroupFilter || '3-1';
+        const [lecRes, actRes, scenRes] = await Promise.all([
             api('/api/lectures'),
-            api('/api/activities')
+            api('/api/activities'),
+            api(`/api/teacher/scenarios?group=${encodeURIComponent(group)}`)
         ]);
 
         if (lecRes.ok) _allLectures = lecRes.data;
         if (actRes.ok) {
             _allActivities = actRes.data.filter(a => Number(a.is_deleted) !== 1);
         }
+        if (scenRes.ok) {
+            _teacherScenarios = scenRes.data.scenarios || [];
+        }
 
         if (!lecRes.ok || !actRes.ok) {
             console.error('Не удалось загрузить материалы', {
                 lectures: lecRes.status,
-                activities: actRes.status
+                activities: actRes.status,
+                scenarios: scenRes.status
             });
         }
 
@@ -668,7 +689,10 @@ function renderTeacherMaterialsContent() {
         ? acts.map(a => renderTeacherActivityItem(a)).join('')
         : '<p class="text-sm text-mute" style="margin:0;">В этой группе пока нет активностей</p>';
 
-    c.innerHTML = `
+    // 🔧 NEW: секция сценариев сверху (как окошко)
+    const scenHtml = renderTeacherScenariosSection();
+
+    c.innerHTML = scenHtml + `
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div class="panel">
                 <div class="panel-header">
@@ -709,6 +733,53 @@ function renderTeacherMaterialsContent() {
             </div>
         </div>
     `;
+}
+
+// 🔧 NEW: секция сценариев занятия для преподавателя (inline, сверху «Материалов»)
+function renderTeacherScenariosSection() {
+    if (!_teacherScenarios.length) return '';
+
+    const items = _teacherScenarios.map(sc => `
+        <div class="prep-step">
+            <div class="prep-step-icon"><i class="fas fa-calendar-check" style="color:var(--lav-500);"></i></div>
+            <div class="prep-step-main">
+                <div class="prep-step-title">Занятие ${escapeHtml(formatLessonDate(sc.date))}</div>
+                <div class="prep-step-meta" style="display:flex; gap:10px; flex-wrap:wrap;">
+                    <span class="chip">ID ${sc.id}</span>
+                    ${sc.xp > 0 ? `<span><i class="fas fa-star" style="color:var(--rose-400);"></i> ${sc.xp} XP</span>` : ''}
+                    ${sc.deadline ? `<span><i class="fas fa-hourglass-half"></i> до ${escapeHtml(formatDate(sc.deadline))}</span>` : ''}
+                </div>
+            </div>
+            <div class="flex gap-1 shrink-0">
+                <button class="btn-icon" title="Редактировать" onclick="openScenarioModal(${sc.id})">
+                    <i class="fas fa-edit"></i>
+                </button>
+                <button class="btn-icon" title="Удалить" onclick="deleteScenario(${sc.id})">
+                    <i class="fas fa-trash" style="color:var(--coral-500);"></i>
+                </button>
+            </div>
+        </div>
+    `).join('');
+
+    return `
+        <div class="panel" style="border-color:var(--rose-200);">
+            <div class="panel-header" style="background: linear-gradient(135deg, var(--rose-50), var(--surface-1));">
+                <h2 class="flex items-center gap-3" style="margin:0; font-size:1.15rem;">
+                    <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                         style="background: var(--rose-100); color: var(--rose-500);">
+                        <i class="fas fa-calendar-check"></i>
+                    </div>
+                    Сценарии занятий
+                </h2>
+                <span class="chip">
+                    <i class="fas fa-calendar-check" style="color: var(--rose-500);"></i>
+                    ${_teacherScenarios.length}
+                </span>
+            </div>
+            <div class="panel-body">
+                <div class="space-y-2">${items}</div>
+            </div>
+        </div>`;
 }
 
 function renderTeacherLectureItem(l) {
@@ -2369,20 +2440,37 @@ function localDateTimeStr(d = new Date()) {
     return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function openScenarioModal() {
+// 🔧 NEW: openScenarioModal теперь поддерживает режим редактирования (id !== undefined)
+async function openScenarioModal(id = null) {
     document.getElementById('scenarioModal')?.remove();
     _scenarioPublishedUrl = null;
+    _editingScenarioId = id ? Number(id) : null;
 
-    const group = state.teacherGroupFilter || '3-1';
+    let sc = null;
+    if (id) {
+        sc = _teacherScenarios.find(s => Number(s.id) === Number(id));
+        if (!sc) {
+            alert('Сценарий не найден');
+            _editingScenarioId = null;
+            return;
+        }
+    }
+
+    const group = sc ? sc.group_label : (state.teacherGroupFilter || '3-1');
     const [course, semester] = group.split('-').map(Number);
 
     const lectures = _allLectures.filter(l => Number(l.course) === course && Number(l.semester) === semester).sort(naturalTitleSort);
     const tests = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester && (a.type === 'test' || a.type === 'quiz')).sort(naturalTitleSort);
     const tasks = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester && a.type === 'custom').sort(naturalTitleSort);
 
-    const lecOptions = lectures.map(l => `<option value="${l.id}">${escapeHtml(l.title)}</option>`).join('');
-    const testOptions = tests.map(t => `<option value="${t.id}">${escapeHtml(t.title)}</option>`).join('');
-    const taskOptions = tasks.map(t => `<option value="${t.id}">${escapeHtml(t.title)}</option>`).join('');
+    const sel = (cur, val) => cur && Number(cur) === Number(val) ? 'selected' : '';
+    const lecOptions = lectures.map(l => `<option value="${l.id}" ${sel(sc?.lecture_id, l.id)}>${escapeHtml(l.title)}</option>`).join('');
+    const testOptions = tests.map(t => `<option value="${t.id}" ${sel(sc?.test_id, t.id)}>${escapeHtml(t.title)}</option>`).join('');
+    const taskOptions = tasks.map(t => `<option value="${t.id}" ${sel(sc?.task_id, t.id)}>${escapeHtml(t.title)}</option>`).join('');
+
+    const dateVal = sc ? sc.date : localDateTimeStr();
+    const deadlineVal = sc && sc.deadline ? sc.deadline : '';
+    const xpVal = sc ? (Number(sc.xp) || 0) : 20;
 
     const modal = document.createElement('div');
     modal.id = 'scenarioModal';
@@ -2396,8 +2484,8 @@ function openScenarioModal() {
                             <i class="fas fa-calendar-check"></i>
                         </div>
                         <div class="min-w-0">
-                            <h2 style="margin:0;">Сценарий занятия</h2>
-                            <div class="text-xs text-mute truncate">Группа ${group.replace('-', '.')}</div>
+                            <h2 style="margin:0;">${sc ? 'Редактировать сценарий' : 'Сценарий занятия'}</h2>
+                            <div class="text-xs text-mute truncate">Группа ${group.replace('-', '.')}${sc ? ` · ID ${sc.id}` : ''}</div>
                         </div>
                     </div>
                     <button type="button" class="btn-icon"
@@ -2407,13 +2495,14 @@ function openScenarioModal() {
                 </div>
                 <div class="modal-body space-y-4">
                     <div class="text-sm text-mute">
-                        Соберите занятие из готовых материалов. После публикации студенты увидят лекцию, тест и задачу
-                        с общим дедлайном. QR-код ведёт на страницу занятия.
+                        ${sc
+                            ? 'Измените нужные поля и сохраните. Уже принятые студентами занятия обновятся для всех.'
+                            : 'Соберите занятие из готовых материалов. После публикации студенты увидят лекцию, тест и задачу с общим дедлайном. QR-код ведёт на страницу занятия.'}
                     </div>
 
                     <div class="form-group mb-0">
                         <label class="form-label">Начало занятия</label>
-                        <input type="datetime-local" id="scenarioDate" class="form-input" value="${localDateTimeStr()}" />
+                        <input type="datetime-local" id="scenarioDate" class="form-input" value="${dateVal}" />
                     </div>
 
                     <div class="form-group mb-0">
@@ -2442,12 +2531,12 @@ function openScenarioModal() {
 
                     <div class="form-group mb-0">
                         <label class="form-label">Дедлайн для студентов</label>
-                        <input type="datetime-local" id="scenarioDeadline" class="form-input" />
+                        <input type="datetime-local" id="scenarioDeadline" class="form-input" value="${deadlineVal}" />
                     </div>
 
                     <div class="form-group mb-0">
                         <label class="form-label">XP за полное выполнение</label>
-                        <input type="number" id="scenarioXp" class="form-input" value="20" min="0" max="1000" />
+                        <input type="number" id="scenarioXp" class="form-input" value="${xpVal}" min="0" max="1000" />
                     </div>
 
                     <div id="scenarioPublishedBox" class="hidden"></div>
@@ -2467,7 +2556,8 @@ function openScenarioModal() {
                         </button>
                         <button type="button" class="btn btn-primary"
                                 onclick="publishScenario()">
-                            <i class="fas fa-paper-plane"></i> Опубликовать
+                            <i class="fas ${sc ? 'fa-save' : 'fa-paper-plane'}"></i>
+                            ${sc ? 'Сохранить' : 'Опубликовать'}
                         </button>
                     </div>
                 </div>
@@ -2477,6 +2567,7 @@ function openScenarioModal() {
     document.body.appendChild(modal);
 }
 
+// 🔧 NEW: publishScenario умеет и создавать (POST), и редактировать (PUT)
 async function publishScenario() {
     const group = state.teacherGroupFilter || '3-1';
     const date = document.getElementById('scenarioDate')?.value || '';
@@ -2491,8 +2582,15 @@ async function publishScenario() {
         return;
     }
 
+    // При редактировании берём группу из самого сценария (может отличаться от активного фильтра)
+    let useGroup = group;
+    if (_editingScenarioId) {
+        const sc = _teacherScenarios.find(s => Number(s.id) === Number(_editingScenarioId));
+        if (sc && sc.group_label) useGroup = sc.group_label;
+    }
+
     const payload = {
-        group,
+        group: useGroup,
         date,
         lecture_id: lectureId ? Number(lectureId) : null,
         test_id: testId ? Number(testId) : null,
@@ -2501,21 +2599,53 @@ async function publishScenario() {
         xp
     };
 
-    const res = await api('/api/teacher/scenario', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-    });
+    const isEdit = !!_editingScenarioId;
+    const url = isEdit ? `/api/teacher/scenarios/${_editingScenarioId}` : '/api/teacher/scenario';
+    const method = isEdit ? 'PUT' : 'POST';
+
+    const res = await api(url, { method, body: JSON.stringify(payload) });
 
     if (!res.ok) {
         console.error('publishScenario error:', res);
         const errMsg = res.data?.message || res.data?.error || `HTTP ${res.status}`;
-        alert('Не удалось опубликовать сценарий: ' + errMsg);
+        alert(`Не удалось ${isEdit ? 'сохранить' : 'опубликовать'} сценарий: ` + errMsg);
         return;
     }
 
-    // 🔧 Сервер теперь возвращает /scenario/:id — используем его для QR
-    const shareUrl = res.data?.url || `${window.location.origin}/?scenario=${encodeURIComponent(group)}&date=${encodeURIComponent(date)}`;
+    if (isEdit) {
+        // 🔧 FIX: после сохранения закрываем модалку и обновляем списки
+        document.getElementById('scenarioModal')?.remove();
+        _editingScenarioId = null;
+        const refreshGroup = state.teacherGroupFilter || '3-1';
+        await loadTeacherScenarios(refreshGroup);
+        if (document.getElementById('scenariosListContent')) {
+            await loadScenariosList(refreshGroup);
+        }
+        if (document.getElementById('teacherMaterialsContent')) {
+            renderTeacherMaterialsContent();
+        }
+        return;
+    }
+
+    // create: показываем QR-код как раньше
+    const shareUrl = res.data?.url || `${window.location.origin}/?scenario=${encodeURIComponent(useGroup)}&date=${encodeURIComponent(date)}`;
     _scenarioPublishedUrl = shareUrl;
+
+    // 🔧 NEW: обновляем inline-секцию в фоне, не закрывая модалку
+    loadTeacherScenarios(useGroup).then(() => {
+        const scenPanel = document.querySelector('#teacherMaterialsContent > .panel');
+        const grid = document.querySelector('#teacherMaterialsContent > .grid');
+        const newHtml = renderTeacherScenariosSection();
+        if (!newHtml) return;
+        const temp = document.createElement('div');
+        temp.innerHTML = newHtml;
+        const freshPanel = temp.firstElementChild;
+        if (scenPanel) {
+            scenPanel.replaceWith(freshPanel);
+        } else if (grid) {
+            grid.parentNode.insertBefore(freshPanel, grid);
+        }
+    });
 
     const box = document.getElementById('scenarioPublishedBox');
     if (box) {
@@ -2526,7 +2656,7 @@ async function publishScenario() {
                     <i class="fas fa-check-circle" style="color:var(--mint-500);"></i>
                     Сценарий опубликован
                 </div>
-                <div class="text-sm text-mute mb-3">Студенты группы ${group.replace('-', '.')} уже видят занятие.</div>
+                <div class="text-sm text-mute mb-3">Студенты группы ${useGroup.replace('-', '.')} уже видят занятие.</div>
                 <div class="flex items-center gap-4 flex-wrap">
                     <div class="qr-box">
                         <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(shareUrl)}"
@@ -2684,6 +2814,8 @@ async function loadScenariosList(group) {
         return;
     }
     const list = res.data.scenarios || [];
+    // 🔧 NEW: синхронизация с inline-секцией
+    _teacherScenarios = list;
     if (!list.length) {
         c.innerHTML = '<div class="text-mute">Сценариев пока нет</div>';
         return;
@@ -2705,6 +2837,9 @@ async function loadScenariosList(group) {
                 <div class="flex gap-1 shrink-0">
                     <button class="btn btn-secondary btn-sm" onclick="copyScenarioLink(${sc.id})" title="Скопировать ссылку">
                         <i class="fas fa-link"></i>
+                    </button>
+                    <button class="btn btn-secondary btn-sm" onclick="document.getElementById('scenariosListModal').remove(); openScenarioModal(${sc.id})" title="Редактировать">
+                        <i class="fas fa-edit"></i>
                     </button>
                     <button class="btn btn-secondary btn-sm" onclick="document.getElementById('scenariosListModal').remove(); openScenarioById(${sc.id})" title="Открыть как студент">
                         <i class="fas fa-eye"></i>
@@ -2732,6 +2867,7 @@ function copyScenarioLink(id) {
     }
 }
 
+// 🔧 NEW: удаляем из inline + модалки одновременно
 async function deleteScenario(id) {
     if (!confirm('Удалить сценарий? Студенты больше не смогут его открыть по QR.')) return;
     const res = await api(`/api/teacher/scenarios/${id}`, { method: 'DELETE' });
@@ -2740,7 +2876,13 @@ async function deleteScenario(id) {
         return;
     }
     const group = state.teacherGroupFilter || '3-1';
-    await loadScenariosList(group);
+    await loadTeacherScenarios(group);
+    if (document.getElementById('scenariosListContent')) {
+        await loadScenariosList(group);
+    }
+    if (document.getElementById('teacherMaterialsContent')) {
+        renderTeacherMaterialsContent();
+    }
 }
 
 // ============ III.B: РАЗБОР ОШИБОК ПО ВОПРОСАМ ============
