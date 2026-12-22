@@ -1172,12 +1172,11 @@ function renderMaterialsPage() {
                     <i class="fas fa-star"></i> ${state.experience} XP
                 </div>
             </div>
+            <!-- 🔧 NEW: сценарии занятия от преподавателя — СВЕРХУ, как окошко перед лекцией -->
+            <div id="scenariosForStudent" class="mb-6"></div>
 
             <!-- 🔧 NEW (III.A): план подготовки к следующей паре -->
             <div id="prepPlanContainer" class="mb-6"></div>
-
-            <!-- 🔧 NEW: сценарии занятия от преподавателя -->
-            <div id="scenariosForStudent" class="mb-6"></div>
 
             <section class="page-section">
                 <div class="flex items-center gap-3 mb-4">
@@ -1364,14 +1363,14 @@ function renderPrepPlan() {
         </div>`;
 }
 
-// 🔧 NEW: карточки сценариев для студента
+// 🔧 NEW: карточки сценариев для студента (окошко сверху перед лекциями)
 function renderStudentScenarios(scenarios) {
     if (!Array.isArray(scenarios) || !scenarios.length) return '';
 
     const now = Date.now();
     const items = scenarios.map(sc => {
         let status = 'active';
-        if (sc.completed_at) status = 'completed';
+        if (Number(sc.completed) === 1) status = 'completed';
         else if (!sc.accepted_at) status = 'new';
         else status = 'accepted';
 
@@ -1412,14 +1411,19 @@ function renderStudentScenarios(scenarios) {
     }).join('');
 
     return `
-        <div class="prep-plan">
-            <div class="prep-plan-head">
-                <div class="prep-plan-title">
-                    <i class="fas fa-calendar-check" style="color:var(--rose-400);"></i>
+        <div class="panel" style="border-color:var(--rose-200); box-shadow: 0 4px 16px -6px rgba(236,72,153,.2);">
+            <div class="panel-header" style="background: linear-gradient(135deg, var(--rose-50), var(--surface-1));">
+                <h2 class="flex items-center gap-3" style="margin:0; font-size:1.1rem;">
+                    <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                         style="background: var(--rose-100); color: var(--rose-500);">
+                        <i class="fas fa-calendar-check"></i>
+                    </div>
                     Занятия от преподавателя
-                </div>
+                </h2>
             </div>
-            <div class="space-y-2">${items}</div>
+            <div class="panel-body">
+                <div class="space-y-2">${items}</div>
+            </div>
         </div>`;
 }
 
@@ -1941,7 +1945,7 @@ function buildCustomFormHtml(data, isEdit, editableUntil) {
         <div class="mb-4 p-3 rounded-xl text-sm"
              style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
             <i class="fas fa-info-circle"></i>
-            Достаточно ввести ответ. Пояснение и фото — по желанию (помогут преподавателю).
+            Достаточно ввести ответ.
         </div>
         <div class="form-group">
             <label class="form-label">Введите ответ:</label>

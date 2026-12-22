@@ -3328,6 +3328,7 @@ app.delete('/api/teacher/scenarios/:id', requireTeacher, async (req, res) => {
 });
 
 // 🔧 NEW: список сценариев для студента (его группа)
+// FIX: sa.completed_at не существует — вычисляем completed на лету
 app.get('/api/student/scenarios', requireStudent, async (req, res) => {
     const meta = await getStudentMeta(req.userId);
     if (!meta) return res.json({ scenarios: [] });
@@ -3340,7 +3341,15 @@ app.get('/api/student/scenarios', requireStudent, async (req, res) => {
                    tk.title AS task_title,
                    sa.accepted_at,
                    sa.lecture_opened_at,
-                   sa.completed_at
+                   CASE
+                       WHEN sa.accepted_at IS NOT NULL
+                            AND (s.lecture_id IS NULL OR sa.lecture_opened_at IS NOT NULL)
+                            AND (s.test_id IS NULL OR (SELECT checked FROM completions
+                                                       WHERE student_id = ? AND activity_id = s.test_id LIMIT 1) = 1)
+                            AND (s.task_id IS NULL OR (SELECT 1 FROM completions
+                                                       WHERE student_id = ? AND activity_id = s.task_id LIMIT 1) IS NOT NULL)
+                       THEN 1 ELSE 0
+                   END AS completed
             FROM scenarios s
             LEFT JOIN lectures l ON l.id = s.lecture_id
             LEFT JOIN activities t ON t.id = s.test_id
@@ -3350,7 +3359,7 @@ app.get('/api/student/scenarios', requireStudent, async (req, res) => {
             WHERE s.group_label = ?
             ORDER BY s.date DESC, s.id DESC
         `,
-        args: [req.userId, meta.group_label]
+        args: [req.userId, req.userId, req.userId, meta.group_label]
     });
 
     res.json({ scenarios: rows });
