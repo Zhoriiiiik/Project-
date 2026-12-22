@@ -4,8 +4,34 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="CryptoLab — интерактивная образовательная платформа по криптографии: лекции, задачи, тесты, шифры и рейтинг.">
-    <meta name="theme-color" content="#fdf9f6">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#fdf9f6" id="metaThemeColor">
     <title>CryptoLab — образовательная платформа</title>
+
+    <!-- 🔧 ТЁМНАЯ ТЕМА: ранняя инициализация (до отрисовки, без FOUC).
+         Ключ localStorage: 'cryptolab_theme' ('dark' | 'light').
+         Атрибут выставляется на <html data-theme="...">; CSS читает его. -->
+    <script>
+        (function () {
+            try {
+                var stored = null;
+                var keys = ['cryptolab_theme', 'theme', 'cl_theme'];
+                for (var i = 0; i < keys.length; i++) {
+                    var v = null;
+                    try { v = localStorage.getItem(keys[i]); } catch (e) { v = null; }
+                    if (v === 'dark' || v === 'light') { stored = v; break; }
+                }
+                var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                var theme = stored || (prefersDark ? 'dark' : 'light');
+                document.documentElement.setAttribute('data-theme', theme);
+
+                var meta = document.getElementById('metaThemeColor');
+                if (meta) meta.setAttribute('content', theme === 'dark' ? '#120e18' : '#fdf9f6');
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+        })();
+    </script>
 
     <!-- Favicon (inline SVG) -->
     <link rel="icon" type="image/svg+xml"
@@ -30,6 +56,17 @@
         ::selection {
             background: #fbcfe8;
             color: #2d2438;
+        }
+
+        /* 🔧 Тёмная тема: оверрайды critical CSS, чтобы Tailwind-классы
+           bg-sand-50 / text-ink не перебили фон до загрузки styles.css */
+        [data-theme="dark"] body {
+            background-color: #120e18;
+            color: #f3eef8;
+        }
+        [data-theme="dark"] ::selection {
+            background: #4d2b42;
+            color: #f3eef8;
         }
 
         /* Boot-заставка внутри #app (заменяется первым renderApp) */
@@ -58,7 +95,7 @@
             font-weight: 600;
             font-size: 14px;
             letter-spacing: .02em;
-            color: #8b85a3;
+            color: var(--mute, #8b85a3);
         }
         @keyframes boot-pulse {
             0%, 100% {

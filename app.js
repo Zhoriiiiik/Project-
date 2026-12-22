@@ -4,6 +4,48 @@ if (window.pdfjsLib) {
         'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
+// ============ ТЁМНАЯ ТЕМА ============
+function applyTheme(theme) {
+    const isDark = theme === 'dark';
+    if (isDark) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+    } else {
+        document.documentElement.removeAttribute('data-theme');
+    }
+    try { localStorage.setItem('cryptolab_theme', theme); } catch (e) {}
+    // 🔧 sync meta theme-color
+    const meta = document.getElementById('metaThemeColor');
+    if (meta) meta.setAttribute('content', isDark ? '#120e18' : '#fdf9f6');
+}
+
+function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+
+function toggleTheme() {
+    applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+    render();
+}
+
+(function initThemeOnLoad() {
+    try {
+        const saved = localStorage.getItem('cryptolab_theme');
+        let theme = null;
+        if (saved === 'dark' || saved === 'light') {
+            theme = saved;
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            theme = 'dark';
+        }
+        if (theme === 'dark') {
+            document.documentElement.setAttribute('data-theme', 'dark');
+            const meta = document.getElementById('metaThemeColor');
+            if (meta) meta.setAttribute('content', '#120e18');
+        } else if (theme === 'light') {
+            document.documentElement.removeAttribute('data-theme');
+        }
+    } catch (e) {}
+})();
+
 // ============ СОСТОЯНИЕ ============
 let state = {
     currentPage: 'login',
@@ -20,7 +62,28 @@ let state = {
     activityId: null,
     activityFilter: 'all',
     journalLessons: [],
-    journalGroup: '3-1'
+    journalGroup: '3-1',
+
+    // === 🔧 NEW: раздел III (студент) ===
+    lectureNotes: null,
+    prepPlan: null,
+
+    // === 🔧 NEW: П.10 — возврат к открытой карточке ===
+    _returnScrollY: 0,
+    _returnActivityId: null,
+
+    // === 🔧 NEW: П.14 — вопросы, в которых ошиблись (для тренировки) ===
+    _lastFailedQuestionIds: [],
+    _lastTestDetails: null,
+
+    // === 🔧 NEW: состояние для teacher.js (используется во второй половине) ===
+    submissionFilterGroup: 'all',
+    submissionFilterActivity: 'all',
+    submissionFilterStatus: 'all',
+    submissionQueue: [],
+    submissionQueueIdx: 0,
+    previewAsStudent: false,
+    previewReturnPage: null
 };
 
 let _allActivities = [];
@@ -56,6 +119,168 @@ let _calSelectedDates = new Set();
 
 // Текущая загруженная активность (для retry тестов без перезапроса)
 let _currentActivityData = null;
+
+// 🔧 NEW: метаданные текущей лекции (для заметок на полях)
+let _currentLectureMeta = null;
+
+// 🔧 NEW: состояние зума PDF в модалке лекции
+let _pdfZoom = 1;
+
+// 🔧 FIX (П.3): флаг восстановления UI-состояния после F5
+let _uiRestored = false;
+
+// 🔧 FIX (П.3): сохранение/восстановление раздела/группы/activityId
+function saveUIState() {
+    if (!state.isAuthenticated) return;
+    try {
+        localStorage.setItem('cryptolab_ui', JSON.stringify({
+            role: state.role,
+            userId: state.userId,
+            currentPage: state.currentPage,
+            teacherGroupFilter: state.teacherGroupFilter,
+            journalGroup: state.journalGroup,
+            activityId: state.activityId,
+            activityFilter: state.activityFilter,
+            studentFilterGroup: state.studentFilterGroup
+        }));
+    } catch (e) {}
+}
+
+function restoreUIState() {
+    try {
+        const raw = localStorage.getItem('cryptolab_ui');
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        if (saved.role !== state.role) return;
+        if (saved.userId && state.userId && Number(saved.userId) !== Number(state.userId)) return;
+        if (saved.currentPage && saved.currentPage !== 'login' && saved.currentPage !== 'register') {
+            state.currentPage = saved.currentPage;
+        }
+        if (saved.teacherGroupFilter) state.teacherGroupFilter = saved.teacherGroupFilter;
+        if (saved.journalGroup) state.journalGroup = saved.journalGroup;
+        if (saved.activityFilter) state.activityFilter = saved.activityFilter;
+        if (saved.studentFilterGroup) state.studentFilterGroup = saved.studentFilterGroup;
+        if (saved.activityId && state.currentPage === 'activity') {
+            state.activityId = saved.activityId;
+        }
+    } catch (e) {}
+}
+
+window.addEventListener('beforeunload', saveUIState);
+
+// 🔧 FIX (П.10): natural-сортировка по названию (для «Тест: 2» → «Тест: 10»)
+function naturalSort(a, b) {
+    return String(a.title || '').localeCompare(String(b.title || ''), 'ru', {
+        numeric: true,
+        sensitivity: 'base'
+    });
+}
+
+// 🔧 FIX (П.13): черновик теста в localStorage
+function draftKey() {
+    return `cryptolab_draft_${state.userId}_${state.activityId}`;
+}
+function loadTestDraft() {
+    try {
+        const raw = localStorage.getItem(draftKey());
+        return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+}
+function saveTestDraft() {
+    if (!state.activityId || !_currentActivityData) return;
+    const questions = _currentActivityData.questions || [];
+    const draft = {};
+    for (const q of questions) {
+        const isText = (q.question_type || 'choice') === 'text';
+        if (isText) {
+            const el = document.querySelector(`[name="q_${q.id}"]`);
+            if (el && el.value) draft[q.id] = el.value;
+        } else {
+            const checked = document.querySelector(`input[name="q_${q.id}"]:checked`);
+            if (checked) draft[q.id] = Number(checked.value);
+        }
+    }
+    try { localStorage.setItem(draftKey(), JSON.stringify(draft)); } catch (e) {}
+}
+function clearTestDraft() {
+    try { localStorage.removeItem(draftKey()); } catch (e) {}
+}
+function restoreTestDraft(draft, questions) {
+    if (!draft) return 0;
+    let restored = 0;
+    for (const q of questions) {
+        if (draft[q.id] === undefined) continue;
+        const isText = (q.question_type || 'choice') === 'text';
+        if (isText) {
+            const el = document.querySelector(`[name="q_${q.id}"]`);
+            if (el && typeof draft[q.id] === 'string' && draft[q.id]) {
+                el.value = draft[q.id];
+                restored++;
+            }
+        } else {
+            const input = document.querySelector(`input[name="q_${q.id}"][value="${draft[q.id]}"]`);
+            if (input) { input.checked = true; restored++; }
+        }
+    }
+    return restored;
+}
+
+// 🔧 NEW (III.C): локальное хранилище заметок студента
+function notesKey() {
+    return `cryptolab_notes_${state.userId || 'anon'}`;
+}
+function loadNotes() {
+    try {
+        const raw = localStorage.getItem(notesKey());
+        return raw ? JSON.parse(raw) : [];
+    } catch (e) { return []; }
+}
+function saveNotes(notes) {
+    try { localStorage.setItem(notesKey(), JSON.stringify(notes)); } catch (e) {}
+}
+
+// 🔧 NEW (П.10): возврат к открытой карточке
+function openActivityCard(id) {
+    state._returnScrollY = window.scrollY || 0;
+    state._returnActivityId = Number(id) || null;
+    navigate('activity', { id });
+}
+
+function restoreScrollIfNeeded() {
+    if (!state._returnScrollY) return;
+    if (state.currentPage !== 'materials') return;
+    setTimeout(() => {
+        const id = state._returnActivityId;
+        if (id) {
+            const el = document.querySelector(`[data-activity-id="${id}"]`);
+            if (el) {
+                el.scrollIntoView({ block: 'center', behavior: 'auto' });
+                state._returnScrollY = 0;
+                state._returnActivityId = null;
+                return;
+            }
+        }
+        window.scrollTo(0, state._returnScrollY);
+        state._returnScrollY = 0;
+        state._returnActivityId = null;
+    }, 50);
+}
+
+// 🔧 NEW (П.5): открыть тест, связанный с лекцией (по позиции)
+function openRelatedTest(lectureId) {
+    const lectures = _allLectures.slice().sort(naturalSort);
+    const idx = lectures.findIndex(l => Number(l.id) === Number(lectureId));
+    if (idx < 0) return;
+    const tests = _allActivities
+        .filter(a => a.type === 'test' || a.type === 'quiz')
+        .sort(naturalSort);
+    const test = tests[idx];
+    if (!test) {
+        alert('Тест к этой лекции пока не добавлен');
+        return;
+    }
+    navigate('activity', { id: test.id });
+}
 
 // ============ ВСПОМОГАТЕЛЬНЫЕ ============
 function escapeHtml(str) {
@@ -102,17 +327,12 @@ function todayISO() {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-// XP — только активности
 function calcLinkedXP(baseXP) {
     return Number(baseXP) || 0;
 }
-
-// Баллы — только журнал
 function calcEffectivePoints(journalPoints) {
     return Number(journalPoints) || 0;
 }
-
-// Оценка 0–10: floor(баллы / 10), минимум 0
 function calcGradeByPoints(points) {
     const p = Number(points) || 0;
     if (p <= 0) return 0;
@@ -215,7 +435,6 @@ function injectCustomStyles() {
         .submission-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 10px; border: 1px solid #e5e7eb; cursor: pointer; transition: transform .15s; background: #f9fafb; }
         .submission-photo:hover { transform: scale(1.03); }
 
-        /* ===== Календарь выбора дат занятий ===== */
         .cal-header {
             display: flex;
             align-items: center;
@@ -281,6 +500,14 @@ function injectCustomStyles() {
             border: none;
             cursor: default;
         }
+
+        /* 🔧 П.6: на 320–420px разрешаем шапке переноситься, чтобы кнопка выхода не уезжала */
+        @media (max-width: 420px) {
+            header.glass > div > .flex {
+                flex-wrap: wrap;
+                row-gap: 8px;
+            }
+        }
     `;
     document.head.appendChild(style);
 }
@@ -296,7 +523,7 @@ function openPhotoModal(src) {
                 <img src="${src}" class="max-w-full max-h-[92vh] rounded-2xl shadow-2xl bg-white" />
                 <button onclick="document.getElementById('photoModal').remove()"
                         class="btn-icon absolute -top-3 -right-3 shadow-lg"
-                        style="background:#fff; border-radius:9999px;" title="Закрыть">
+                        style="background:var(--surface-1); border-radius:9999px;" title="Закрыть">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
@@ -311,6 +538,7 @@ function renderHeader() {
 
     const isTeacher = state.role === 'teacher';
     const homePage = isTeacher ? 'teacher-materials' : 'materials';
+    const isDark = currentTheme() === 'dark';
 
     const navTeacher = [
         { page: 'teacher-students', icon: 'fa-clipboard-list', label: 'Журнал' },
@@ -359,6 +587,9 @@ function renderHeader() {
                     </button>
                     <div class="flex items-center gap-2 sm:gap-3">
                         <div class="segmented">${navHtml}</div>
+                        <button onclick="toggleTheme()" class="btn-icon" title="Сменить тему">
+                            <i class="fas fa-${isDark ? 'sun' : 'moon'}"></i>
+                        </button>
                         <button onclick="logout()" class="btn-icon" title="Выйти">
                             <i class="fas fa-sign-out-alt"></i>
                         </button>
@@ -372,6 +603,7 @@ function renderHeader() {
 // ============ ЛОГИН ============
 function renderLoginPage() {
     const isStudent = state.loginRole === 'student';
+    const loginLabel = isStudent ? 'Логин (Фамилия и имя)' : 'Логин преподавателя';
     return `
         <div class="min-h-screen flex items-center justify-center p-4 relative"
              style="background:
@@ -405,7 +637,7 @@ function renderLoginPage() {
                              style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);"></div>
 
                         <div class="form-group mb-0">
-                            <label class="form-label">Логин (Фамилия и имя)</label>
+                            <label class="form-label">${loginLabel}</label>
                             <input type="text" id="loginUsername" class="form-input"
                                    placeholder="Иванов Иван" autocomplete="username" required />
                         </div>
@@ -469,6 +701,10 @@ function renderRegisterPage() {
                         <div style="font-weight: 500; font-size: 13px; line-height: 1.5;">
                             Логин и пароль восстановить <b>невозможно</b> —
                             <b>запишите или сохраните</b> их в надёжном месте.
+                        </div>
+                        <div class="mt-2 pt-2" style="border-top: 1px solid var(--rose-200); font-size: 12px; line-height: 1.5;">
+                            <b>Забыли пароль?</b> Обратитесь к преподавателю — он поможет восстановить доступ
+                            к вашему профилю (вручную сбросит пароль или проверит, что вы не завели второй аккаунт).
                         </div>
                     </div>
 
@@ -659,6 +895,19 @@ function renderProfilePage() {
                     <div class="skeleton skeleton-line" style="width:50%;"></div>
                 </div>
             </div>
+
+            <!-- 🔧 NEW (III.C): заметки и вопросы на полях лекций -->
+            <div class="panel mt-6">
+                <div class="panel-header">
+                    <h3 class="flex items-center gap-2" style="margin:0;">
+                        <i class="fas fa-note-sticky" style="color: var(--rose-400);"></i>
+                        Мои заметки к лекциям
+                    </h3>
+                </div>
+                <div class="panel-body" id="studentNotesSummary">
+                    <div class="skeleton skeleton-line" style="width:50%;"></div>
+                </div>
+            </div>
         </div>
     `;
 }
@@ -688,6 +937,8 @@ async function loadProfile() {
     }
     await loadXpHistory();
     await loadStudentJournal();
+    // 🔧 NEW (III.C): сводка заметок
+    renderStudentNotesSummary();
 }
 
 async function loadXpHistory() {
@@ -706,44 +957,40 @@ async function loadXpHistory() {
         return;
     }
 
+    // 🔧 FIX (П.15): responsive-table + data-label; статус и XP под названием
     c.innerHTML = `
         <div class="overflow-x-auto">
-            <table class="data-table">
+            <table class="data-table responsive-table">
                 <thead>
                     <tr>
                         <th>Дата</th>
                         <th>Активность</th>
                         <th>Тип</th>
-                        <th>Опыт</th>
-                        <th>Статус</th>
                     </tr>
                 </thead>
                 <tbody>
                     ${items.map(it => {
                         const cfg = TYPE_CONFIG[it.type] || TYPE_CONFIG.custom;
                         let statusBadge;
+                        let xpBadge = '';
                         if (it.status === 'completed') {
                             statusBadge = `<span class="badge badge-mint"><i class="fas fa-check"></i> Пройдено</span>`;
+                            if (it.earned_xp > 0) {
+                                xpBadge = `<span class="badge badge-rose"><i class="fas fa-star"></i> +${it.earned_xp} XP</span>`;
+                            }
                         } else if (it.status === 'pending') {
                             statusBadge = `<span class="badge badge-neutral"><i class="fas fa-clock"></i> На проверке</span>`;
                         } else {
                             statusBadge = `<span class="badge badge-coral"><i class="fas fa-times"></i> Не зачтено</span>`;
                         }
-                        let xpCell;
-                        if (it.status === 'completed' && it.earned_xp > 0) {
-                            xpCell = `<span class="badge badge-rose"><i class="fas fa-star"></i> +${it.earned_xp} XP</span>`;
-                        } else if (it.status === 'pending') {
-                            xpCell = '<span class="text-xs text-mute">ожидает проверки</span>';
-                        } else {
-                            xpCell = '<span class="text-xs text-mute">0 XP</span>';
-                        }
                         return `
                             <tr>
-                                <td class="text-xs text-mute">${escapeHtml(formatDate(it.completed_at))}</td>
-                                <td class="font-semibold text-ink">${escapeHtml(it.title)}</td>
-                                <td class="text-xs text-mute">${cfg.label}</td>
-                                <td>${xpCell}</td>
-                                <td>${statusBadge}</td>
+                                <td class="text-xs text-mute" data-label="Дата">${escapeHtml(formatDate(it.completed_at))}</td>
+                                <td data-label="Активность">
+                                    <div class="font-semibold text-ink">${escapeHtml(it.title)}</div>
+                                    <div class="mt-1 flex gap-1 flex-wrap">${statusBadge}${xpBadge}</div>
+                                </td>
+                                <td class="text-xs text-mute" data-label="Тип">${cfg.label}</td>
                             </tr>`;
                     }).join('')}
                 </tbody>
@@ -780,6 +1027,18 @@ async function loadStudentJournal() {
     if (xpBarEl) xpBarEl.style.width = `${progress}%`;
     if (xpTextEl) xpTextEl.textContent = `${linkedXP} / 500 XP до следующего уровня`;
 
+    // 🔧 FIX (П.15): если записей ещё нет — не показываем «Оценка 0»
+    const hasEntries = entries && entries.length > 0;
+    if (!hasEntries) {
+        c.innerHTML = `
+            <div class="p-5 rounded-2xl text-sm"
+                 style="background:var(--cream-50); border:1px dashed var(--line); color:var(--mute);">
+                <i class="fas fa-info-circle mr-1"></i>
+                Оценок пока нет. Как только преподаватель выставит первую отметку — она появится здесь.
+            </div>`;
+        return;
+    }
+
     c.innerHTML = `
         <div class="flex items-center gap-3 mb-4 flex-wrap">
             <span class="badge badge-rose" style="padding:8px 14px; font-size:14px;">
@@ -792,37 +1051,94 @@ async function loadStudentJournal() {
                 <i class="fas fa-bolt"></i> Опыт: ${linkedXP} XP
             </span>
         </div>
-        ${entries && entries.length ? `
-            <div class="overflow-x-auto">
-                <table class="data-table">
-                    <thead>
+        <div class="overflow-x-auto">
+            <table class="data-table responsive-table">
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Баллы</th>
+                        <th>Тип</th>
+                        <th>Комментарий</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${entries.map(e => `
                         <tr>
-                            <th>Дата</th>
-                            <th>Баллы</th>
-                            <th>Тип</th>
-                            <th>Комментарий</th>
+                            <td class="text-xs text-mute" data-label="Дата">${escapeHtml(formatLessonDate(e.lesson_date || e.created_at))}</td>
+                            <td data-label="Баллы">
+                                <span class="badge ${e.type === 'visit' ? 'badge-mint' : e.type === 'absent' ? 'badge-neutral' : 'badge-rose'}">
+                                    ${e.type === 'absent' ? 'н' : `${e.points > 0 ? '+' : ''}${e.points}`}
+                                </span>
+                            </td>
+                            <td class="text-xs text-mute" data-label="Тип">
+                                ${e.type === 'visit' ? 'Посещение' : e.type === 'absent' ? 'Пропуск' : 'Активность'}
+                            </td>
+                            <td data-label="Комментарий">${escapeHtml(e.comment || '—')}</td>
                         </tr>
-                    </thead>
-                    <tbody>
-                        ${entries.map(e => `
-                            <tr>
-                                <td class="text-xs text-mute">${escapeHtml(formatLessonDate(e.lesson_date || e.created_at))}</td>
-                                <td>
-                                    <span class="badge ${e.type === 'visit' ? 'badge-mint' : e.type === 'absent' ? 'badge-neutral' : 'badge-rose'}">
-                                        ${e.type === 'absent' ? 'н' : `${e.points > 0 ? '+' : ''}${e.points}`}
-                                    </span>
-                                </td>
-                                <td class="text-xs text-mute">
-                                    ${e.type === 'visit' ? 'Посещение' : e.type === 'absent' ? 'Пропуск' : 'Активность'}
-                                </td>
-                                <td>${escapeHtml(e.comment || '—')}</td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-            </div>
-        ` : '<div class="text-mute">Записей пока нет</div>'}
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
     `;
+}
+
+// 🔧 NEW (III.C): сводка заметок в профиле
+function renderStudentNotesSummary() {
+    const c = document.getElementById('studentNotesSummary');
+    if (!c) return;
+
+    const notes = loadNotes().slice().sort((a, b) =>
+        new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+    );
+
+    if (!notes.length) {
+        c.innerHTML = `
+            <div class="text-sm" style="color: var(--mute);">
+                <i class="fas fa-info-circle mr-1"></i>
+                Заметок пока нет. Откройте любую лекцию и добавьте заметку или вопрос — они появятся здесь
+                и будут собираться в один список перед занятием.
+            </div>`;
+        return;
+    }
+
+    c.innerHTML = `
+        <div class="note-summary">
+            <div class="note-summary-head">
+                <div class="note-summary-title">
+                    <i class="fas fa-list-check" style="color: var(--rose-400);"></i>
+                    <span>Перед занятием — ${notes.length} замет${notes.length === 1 ? 'ка' : (notes.length >= 2 && notes.length <= 4 ? 'ки' : 'ок')}</span>
+                </div>
+            </div>
+            <div class="note-list">
+                ${notes.map(n => `
+                    <div class="note-card ${n.kind === 'question' ? 'is-question' : ''}">
+                        <div class="note-avatar">
+                            <i class="fas ${n.kind === 'question' ? 'fa-question' : 'fa-note-sticky'}"></i>
+                        </div>
+                        <div class="note-main">
+                            <div class="note-meta">
+                                <span class="note-lecture">${escapeHtml(n.lectureTitle || 'Лекция')}</span>
+                                ${n.page ? `<span class="note-page">стр. ${n.page}</span>` : ''}
+                                ${n.kind === 'question' ? '<span class="badge badge-lav" style="font-size:10px; padding:1px 6px;">Вопрос</span>' : ''}
+                            </div>
+                            <div class="note-text">${escapeHtml(n.text)}</div>
+                        </div>
+                        <div class="note-actions">
+                            <button class="icon-btn" title="Удалить"
+                                    onclick="removeNote(${n.id})">
+                                <i class="fas fa-trash" style="font-size: 12px;"></i>
+                            </button>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        </div>`;
+}
+
+function removeNote(noteId) {
+    const notes = loadNotes().filter(n => n.id !== noteId);
+    saveNotes(notes);
+    renderStudentNotesSummary();
 }
 
 // ============ МАТЕРИАЛЫ СТУДЕНТА ============
@@ -848,6 +1164,9 @@ function renderMaterialsPage() {
                     <i class="fas fa-star"></i> ${state.experience} XP
                 </div>
             </div>
+
+            <!-- 🔧 NEW (III.A): план подготовки к следующей паре -->
+            <div id="prepPlanContainer" class="mb-6"></div>
 
             <section class="page-section">
                 <div class="flex items-center gap-3 mb-4">
@@ -915,7 +1234,11 @@ async function loadMaterials() {
                 'Преподаватель ещё не добавил теоретический материал'
             );
         } else {
-            lecContainer.innerHTML = lecRes.data.map(l => {
+            // 🔧 FIX (П.10): natural-сортировка лекций
+            const lecs = lecRes.data.slice().sort(naturalSort);
+            // 🔧 NEW (П.5): для openRelatedTest
+            _allLectures = lecs;
+            lecContainer.innerHTML = lecs.map(l => {
                 const hasFile = Number(l.has_file) === 1 || !!l.file_name;
                 const fIcon = l.file_name
                     ? getFileIcon(l.file_name)
@@ -924,10 +1247,13 @@ async function loadMaterials() {
                     ? String(l.file_name).split('.').pop().toUpperCase()
                     : 'Текст';
 
+                // 🔧 NEW (П.5): карточка-обёртка div, чтобы внутри была кнопка «Пройти тест»
                 return `
-                    <button onclick="openLecture(${l.id})"
-                            class="tile-card text-left"
-                            style="background:var(--lav-50); border:1px solid var(--lav-200); min-height: 140px;">
+                    <div class="tile-card text-left"
+                         onclick="openLecture(${l.id})"
+                         role="button" tabindex="0"
+                         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); openLecture(${l.id});}"
+                         style="background:var(--lav-50); border:1px solid var(--lav-200); min-height: 140px; cursor:pointer;">
                         <div class="flex justify-between items-start z-10 relative">
                             <div class="tile-icon" style="background:var(--lav-100); color:var(--lav-500);">
                                 <i class="fas ${fIcon.icon}"></i>
@@ -938,8 +1264,14 @@ async function loadMaterials() {
                             <h3 class="font-bold text-ink text-sm line-clamp-2 leading-snug" style="margin:0;">
                                 ${escapeHtml(l.title)}
                             </h3>
+                            <div class="lecture-card-actions">
+                                <button onclick="event.stopPropagation(); openRelatedTest(${l.id})"
+                                        class="btn btn-secondary btn-sm">
+                                    <i class="fas fa-square-check"></i> Пройти тест
+                                </button>
+                            </div>
                         </div>
-                    </button>
+                    </div>
                 `;
             }).join('');
         }
@@ -947,6 +1279,99 @@ async function loadMaterials() {
 
     _allActivities = actRes.ok ? actRes.data : [];
     renderActivityGrid();
+
+    // 🔧 NEW (III.A): план подготовки
+    const prepContainer = document.getElementById('prepPlanContainer');
+    if (prepContainer) prepContainer.innerHTML = renderPrepPlan();
+
+    // 🔧 NEW (П.10): возврат к открытой карточке
+    restoreScrollIfNeeded();
+}
+
+// 🔧 NEW (III.A): план подготовки к следующей паре
+function renderPrepPlan() {
+    // Ищем первую незавершённую активность как «следующую цель»
+    const next = _allActivities.find(a => a.status !== 'completed');
+
+    const head = `
+        <div class="prep-plan-head">
+            <div class="prep-plan-title">
+                <i class="fas fa-calendar-check"></i>
+                План подготовки к следующей паре
+            </div>
+            <div class="prep-plan-meta">
+                <span class="prep-plan-date">
+                    <i class="fas fa-clock"></i> К следующему занятию
+                </span>
+                ${next ? `<span class="prep-plan-total"><i class="fas fa-hourglass-half"></i> ~8 мин</span>` : ''}
+            </div>
+        </div>`;
+
+    if (!next) {
+        return `
+            <div class="prep-plan">
+                ${head}
+                <div class="prep-plan-empty">
+                    Все текущие задания выполнены — можно переходить к следующей теме.
+                </div>
+            </div>`;
+    }
+
+    const cfg = TYPE_CONFIG[next.type] || TYPE_CONFIG.custom;
+    const firstLecture = _allLectures.length ? _allLectures[0] : null;
+
+    const steps = [
+        {
+            icon: 'fa-book-open',
+            title: `Продолжить: ${next.title}`,
+            time: '5 мин',
+            action: 'Продолжить',
+            onClick: `openActivityCard(${next.id})`
+        },
+        {
+            icon: 'fa-book',
+            title: firstLecture
+                ? `Материал: ${firstLecture.title}`
+                : 'Материал к теме',
+            time: '2 мин',
+            action: 'Открыть страницу',
+            onClick: firstLecture
+                ? `openLecture(${firstLecture.id})`
+                : `navigate('materials')`
+        },
+        {
+            icon: 'fa-note-sticky',
+            title: 'Заметка или вопрос к занятию',
+            time: '1 мин',
+            action: 'Добавить заметку',
+            onClick: firstLecture
+                ? `_currentLectureMeta={id:${firstLecture.id},title:${JSON.stringify(firstLecture.title)}};openNoteModal()`
+                : `alert('Сначала откройте нужную лекцию')`
+        }
+    ];
+
+    return `
+        <div class="prep-plan">
+            ${head}
+            <ol class="prep-steps">
+                ${steps.map(s => `
+                    <li class="prep-step">
+                        <div class="prep-step-icon"><i class="fas ${s.icon}"></i></div>
+                        <div class="prep-step-main">
+                            <div class="prep-step-title">${escapeHtml(s.title)}</div>
+                            <div class="prep-step-meta">
+                                <span class="prep-step-time">
+                                    <i class="fas fa-hourglass-half"></i> ${s.time}
+                                </span>
+                            </div>
+                        </div>
+                        <button class="prep-step-action" onclick="${s.onClick}">
+                            ${escapeHtml(s.action)} <i class="fas fa-arrow-right"></i>
+                        </button>
+                    </li>
+                `).join('')}
+            </ol>
+        </div>`;
 }
 
 async function openLecture(id) {
@@ -955,6 +1380,12 @@ async function openLecture(id) {
         alert('Не удалось загрузить лекцию');
         return;
     }
+    // 🔧 NEW (III.C): сохраняем метаданные для заметок
+    _currentLectureMeta = {
+        id: Number(id),
+        title: data.title || 'Лекция',
+        fileName: data.file_name || null
+    };
     if (data.file_name) {
         const fileUrl = `/lectures/${encodeURIComponent(data.file_name)}`;
         showLectureModal(data.title, fileUrl, data.content || '', data.file_name);
@@ -972,12 +1403,26 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
     const isPdf = isPdfFile(fileName);
     const isImg = isImageFile(fileName);
 
+    // 🔧 П.6: сброс зума при каждом открытии
+    _pdfZoom = 1;
+
     let bodyHtml = '';
     if (fileUrl && isPdf) {
+        // 🔧 П.6: панель масштаба PDF + контейнер
         bodyHtml = `
             <div id="pdfContainer"
                  class="modal-body flex flex-col items-center gap-6 relative"
                  style="background:var(--cream-100);">
+                <div class="pdf-zoom-bar"
+                     style="position: sticky; top: 0; z-index: 20; align-self: flex-end;">
+                    <button onclick="zoomPdf(-0.25)" title="Уменьшить">
+                        <i class="fas fa-minus"></i>
+                    </button>
+                    <span id="pdfZoomValue">100%</span>
+                    <button onclick="zoomPdf(0.25)" title="Увеличить">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                </div>
                 <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
                      id="pdfLoader">
                     <div class="card px-5 py-3 flex items-center gap-2 font-medium text-ink">
@@ -1027,12 +1472,20 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
                 <i class="fas fa-external-link-alt"></i> Открыть
             </a>` : '';
 
+    // 🔧 NEW (III.C): кнопка «Заметка» в шапке модалки лекции
+    const noteBtn = `
+        <button onclick="openNoteModal()" class="btn btn-secondary btn-sm" title="Заметка на полях">
+            <i class="fas fa-note-sticky"></i>
+            <span class="hidden sm:inline">Заметка</span>
+        </button>`;
+
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) closeLectureModal()">
             <div class="modal" style="max-width:1024px; height:92vh;">
                 <div class="modal-header">
                     <h2 class="truncate" style="margin:0;">${escapeHtml(title)}</h2>
                     <div class="flex items-center gap-2 shrink-0">
+                        ${noteBtn}
                         ${actionsHtml}
                         <button onclick="closeLectureModal()" class="btn-icon" title="Закрыть">
                             <i class="fas fa-times"></i>
@@ -1048,6 +1501,24 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
 
     document.body.appendChild(modal);
     if (fileUrl && isPdf) renderPdfInModal(fileUrl);
+}
+
+// 🔧 NEW (П.6): масштаб PDF в модалке
+function zoomPdf(delta) {
+    _pdfZoom = Math.max(0.5, Math.min(3, (_pdfZoom || 1) + delta));
+    const pct = Math.round(_pdfZoom * 100);
+    const container = document.getElementById('pdfContainer');
+    const containerW = container ? Math.max(200, container.clientWidth - 48) : 800;
+    const canvases = document.querySelectorAll('#pdfContainer canvas');
+    canvases.forEach(c => {
+        const aspect = c.height / c.width || 0.7;
+        const w = Math.round(containerW * _pdfZoom);
+        c.style.maxWidth = 'none';
+        c.style.width = w + 'px';
+        c.style.height = Math.round(w * aspect) + 'px';
+    });
+    const zoomEl = document.getElementById('pdfZoomValue');
+    if (zoomEl) zoomEl.textContent = pct + '%';
 }
 
 async function renderPdfInModal(url) {
@@ -1084,6 +1555,119 @@ function closeLectureModal() {
     if (m) m.remove();
 }
 
+// 🔧 NEW (III.C): модалка заметки/вопроса к лекции
+function openNoteModal() {
+    if (!_currentLectureMeta) return;
+    const { id, title } = _currentLectureMeta;
+
+    document.getElementById('noteModal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'noteModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) document.getElementById('noteModal').remove()">
+            <div class="modal" style="max-width: 560px;">
+                <div class="modal-header">
+                    <h2 style="margin:0;">
+                        <i class="fas fa-note-sticky" style="color:var(--rose-400);"></i>
+                        Заметка на полях
+                    </h2>
+                    <button onclick="document.getElementById('noteModal').remove()" class="btn-icon">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-4 text-sm text-mute">
+                        Лекция: <b class="text-ink">${escapeHtml(title)}</b>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Тип</label>
+                        <div class="segmented" id="noteKindSegmented">
+                            <button type="button" class="segmented-item active" data-note-kind="note"
+                                    onclick="setNoteKind(this)">
+                                <i class="fas fa-note-sticky"></i> Заметка
+                            </button>
+                            <button type="button" class="segmented-item" data-note-kind="question"
+                                    onclick="setNoteKind(this)">
+                                <i class="fas fa-question"></i> Вопрос преподавателю
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Страница (необязательно)</label>
+                        <input type="number" id="notePageInput" class="form-input" min="1"
+                               placeholder="Например, 12" />
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">Текст</label>
+                        <textarea id="noteTextInput" class="form-textarea" rows="4"
+                                  placeholder="Что запомнить или что спросить у преподавателя"></textarea>
+                    </div>
+
+                    <div id="noteError" class="hidden text-sm" style="color: var(--coral-500);"></div>
+                </div>
+                <div class="modal-footer">
+                    <button onclick="document.getElementById('noteModal').remove()" class="btn btn-ghost">
+                        Отмена
+                    </button>
+                    <button onclick="saveNoteFromModal()" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Сохранить
+                    </button>
+                </div>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+}
+
+function setNoteKind(btn) {
+    const parent = btn.parentElement;
+    if (!parent) return;
+    parent.querySelectorAll('.segmented-item').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+}
+
+function saveNoteFromModal() {
+    if (!_currentLectureMeta) return;
+    const textEl = document.getElementById('noteTextInput');
+    const pageEl = document.getElementById('notePageInput');
+    const kindEl = document.querySelector('#noteModal [data-note-kind].active');
+
+    const text = (textEl && textEl.value || '').trim();
+    if (!text) {
+        const err = document.getElementById('noteError');
+        if (err) {
+            err.textContent = 'Введите текст заметки';
+            err.classList.remove('hidden');
+        }
+        return;
+    }
+
+    const page = pageEl && pageEl.value ? Number(pageEl.value) : null;
+    const kind = kindEl ? kindEl.dataset.noteKind : 'note';
+
+    const notes = loadNotes();
+    notes.push({
+        id: Date.now(),
+        lectureId: _currentLectureMeta.id,
+        lectureTitle: _currentLectureMeta.title,
+        page,
+        kind,
+        text,
+        createdAt: new Date().toISOString()
+    });
+    saveNotes(notes);
+
+    document.getElementById('noteModal')?.remove();
+
+    // Обновляем сводку, если открыт профиль
+    if (document.getElementById('studentNotesSummary')) {
+        renderStudentNotesSummary();
+    }
+}
+
 function setFilter(type) {
     state.activityFilter = type;
     document.querySelectorAll('#activityFilters .tab-btn').forEach(btn => {
@@ -1100,10 +1684,12 @@ function renderActivityGrid() {
     const grid = document.getElementById('activitiesGrid');
     if (!grid) return;
 
-    let filtered = _allActivities;
+    let filtered = _allActivities.slice();
     if (state.activityFilter !== 'all') {
-        filtered = _allActivities.filter(a => a.type === state.activityFilter);
+        filtered = filtered.filter(a => a.type === state.activityFilter);
     }
+    // 🔧 FIX (П.10): natural-сортировка (сервер, возможно, не отсортировал)
+    filtered.sort(naturalSort);
 
     if (!filtered.length) {
         grid.innerHTML = emptyState('fa-inbox', 'В этой категории пока пусто', 'Попробуйте выбрать другой фильтр');
@@ -1135,10 +1721,18 @@ function renderActivityGrid() {
                     <i class="fas fa-times text-xs" style="color:var(--coral-500);"></i>
                 </div>`;
             statusLabel = '<span class="badge badge-coral" style="font-size:9px; padding:1px 6px;"><i class="fas fa-times"></i> Не зачтено</span>';
+        } else if (status === 'needs_revision') {
+            statusIcon = `
+                <div class="w-6 h-6 rounded-full bg-white flex items-center justify-center shadow-sm" title="На доработке">
+                    <i class="fas fa-redo text-xs" style="color:#b45309;"></i>
+                </div>`;
+            statusLabel = '<span class="badge badge-warn" style="font-size:9px; padding:1px 6px;"><i class="fas fa-redo"></i> На доработке</span>';
         }
 
+        // 🔧 NEW (П.10): data-activity-id для возврата к карточке + openActivityCard
         return `
-            <button onclick="navigate('activity', {id: ${a.id}})"
+            <button data-activity-id="${a.id}"
+                    onclick="openActivityCard(${a.id})"
                     class="tile-card ${cfg.bg} ${cfg.border} border ${cfg.text} text-left">
                 <div class="flex justify-between items-start z-10 relative">
                     <div class="tile-icon ${cfg.iconBg} shadow-sm">
@@ -1256,6 +1850,9 @@ async function loadActivity() {
 
     let photoBlock = '';
     if (isCustom) {
+        // 🔧 FIX (П.12): после сдачи не просим фото
+        const submitted = ['pending', 'completed', 'needs_revision'].includes(data.status);
+        const hintText = submitted ? '' : 'Прикрепите фото решения при отправке задачи.';
         photoBlock = `
             <div class="mt-6 p-4 rounded-2xl"
                  style="border:1px solid var(--line); background:var(--cream-50);">
@@ -1263,7 +1860,7 @@ async function loadActivity() {
                     <i class="fas fa-camera" style="color:var(--rose-400);"></i> Фото решения
                 </h3>
                 <div id="photosList" class="flex flex-wrap gap-2 mb-2"></div>
-                <div class="text-sm text-mute">Прикрепите фото решения при отправке задачи.</div>
+                ${hintText ? `<div class="photo-hint text-sm text-mute">${hintText}</div>` : ''}
             </div>`;
     }
 
@@ -1294,12 +1891,12 @@ async function loadActivity() {
                     <label class="flex items-center gap-3 p-3 rounded-xl cursor-pointer transition"
                            style="background:var(--white); border:1px solid var(--line);">
                         <input type="radio" name="q_${q.id}" value="${optIdx}" class="form-radio" />
-                        <span class="text-ink">${escapeHtml(opt)}</span>
+                        <span class="text-ink" style="overflow-wrap: anywhere;">${escapeHtml(opt)}</span>
                     </label>`).join('');
             }
             return `
                 <div class="p-4 rounded-xl" data-test-qid="${q.id}" style="background:var(--cream-50); border:1px solid var(--line);">
-                    <div class="font-bold text-ink mb-3 text-lg">
+                    <div class="test-question-text font-bold text-ink mb-3 text-lg" style="overflow-wrap: anywhere;">
                         <span class="chip" style="margin-right:8px;">#${i + 1}</span> ${escapeHtml(q.text)}
                     </div>
                     <div class="space-y-2">${body}</div>
@@ -1334,6 +1931,57 @@ async function loadActivity() {
                 ${data.explanation ? `<div class="text-sm mt-1">Пояснение: ${escapeHtml(data.explanation)}</div>` : ''}
                 <div class="text-sm mt-2 text-mute">Опыт будет начислен после проверки.</div>
             </div>`;
+    } else if (data.status === 'needs_revision' && isCustom) {
+        // 🔧 NEW (III.C): возврат на доработку — показываем комментарий преподавателя и форму
+        const rev = data.revision || {};
+        const criterion = rev.criterion || '';
+        const comment = rev.comment || data.revision_comment || '';
+        const prevAnswer = data.answer_text || '';
+        const prevExplanation = data.explanation || '';
+
+        actionHtml = `
+            <div class="revision-panel mb-4">
+                <div class="revision-panel-head">
+                    <div class="revision-status" style="color: #b45309;">
+                        <i class="fas fa-redo"></i> На доработке
+                    </div>
+                </div>
+                ${criterion ? `<div class="text-sm text-ink"><b>Критерий:</b> ${escapeHtml(criterion)}</div>` : ''}
+                ${comment ? `<div class="text-sm text-ink"><b>Комментарий преподавателя:</b> ${escapeHtml(comment)}</div>` : ''}
+                <div class="p-3 rounded-xl" style="background:var(--surface-1); border:1px solid var(--line);">
+                    <div class="text-xs uppercase font-bold text-mute mb-1">Ваш предыдущий ответ</div>
+                    <div class="font-bold text-ink" style="overflow-wrap: anywhere;">${escapeHtml(prevAnswer || '—')}</div>
+                    ${prevExplanation ? `
+                        <div class="text-xs uppercase font-bold text-mute mt-2 mb-1">Предыдущее пояснение</div>
+                        <div class="text-ink whitespace-pre-wrap" style="font-size: 13px; overflow-wrap: anywhere;">${escapeHtml(prevExplanation)}</div>
+                    ` : ''}
+                </div>
+            </div>
+            <div class="mb-4 p-3 rounded-xl text-sm"
+                 style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
+                <i class="fas fa-info-circle"></i>
+                <b>Исправьте только то, что попросил преподаватель.</b>
+                Опишите ход решения в поле ниже или прикрепите фото.
+            </div>
+            <div class="form-group">
+                <label class="form-label">Ваш ответ:</label>
+                <input type="text" id="customAnswerInput" class="form-input" placeholder="Ваш ответ"
+                       value="${escapeHtml(prevAnswer)}" />
+            </div>
+            <div class="form-group">
+                <label class="form-label">Пояснение решения (текст):</label>
+                <textarea id="customExplanationInput" class="form-textarea" rows="4"
+                          placeholder="Опишите, как вы решали задачу">${escapeHtml(prevExplanation)}</textarea>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Фото решения:</label>
+                <input type="file" id="taskPhotoInput" accept="image/*" multiple
+                       class="form-input" style="padding: 8px 12px; font-size: 13px;" />
+            </div>
+            <button onclick="submitCustomTask()" class="btn btn-primary btn-lg btn-block">
+                <i class="fas fa-paper-plane"></i> Отправить доработку
+            </button>
+            <div id="customAnswerResult" class="mt-4"></div>`;
     } else if (isCustom) {
         const failedNote = data.status === 'failed'
             ? `<div class="mb-4 p-3 rounded-xl text-sm"
@@ -1343,8 +1991,15 @@ async function loadActivity() {
                </div>` : '';
         const prevAnswer = data.answer_text || '';
         const prevExplanation = data.explanation || '';
+        // 🔧 FIX (П.11): единое правило — пояснение/фото обязательны при сдаче, подсказка НАД полем ответа
         actionHtml = `
             ${failedNote}
+            <div class="mb-4 p-3 rounded-xl text-sm"
+                 style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
+                <i class="fas fa-info-circle"></i>
+                <b>Пояснение или фото обязательны при сдаче.</b>
+                Опишите ход решения в поле ниже или прикрепите фото — без этого работа не отправится.
+            </div>
             <div class="form-group">
                 <label class="form-label">Введите ответ:</label>
                 <input type="text" id="customAnswerInput" class="form-input" placeholder="Ваш ответ" value="${escapeHtml(prevAnswer)}" />
@@ -1357,9 +2012,6 @@ async function loadActivity() {
                 <label class="form-label">Фото решения:</label>
                 <input type="file" id="taskPhotoInput" accept="image/*" multiple
                        class="form-input" style="padding: 8px 12px; font-size: 13px;" />
-                <div class="text-xs text-mute mt-1">
-                    <i class="fas fa-info-circle"></i> Обязательно прикрепите фото решения <b>или</b> напишите пояснение — хотя бы одно из двух.
-                </div>
             </div>
             <button onclick="submitCustomTask()" class="btn btn-primary btn-lg btn-block">
                 <i class="fas fa-paper-plane"></i> Отправить на проверку
@@ -1376,13 +2028,14 @@ async function loadActivity() {
         if (data.status === 'completed') return '<span class="badge badge-mint"><i class="fas fa-check"></i> Пройдено</span>';
         if (data.status === 'pending') return '<span class="badge badge-neutral"><i class="fas fa-clock"></i> На проверке</span>';
         if (data.status === 'failed') return '<span class="badge badge-coral"><i class="fas fa-times"></i> Не зачтено</span>';
+        if (data.status === 'needs_revision') return '<span class="badge badge-warn"><i class="fas fa-redo"></i> На доработке</span>';
         return '';
     })();
 
     container.innerHTML = `
         <div class="panel">
             <div class="p-6 sm:p-8"
-                 style="border-bottom:1px solid var(--line); background: linear-gradient(135deg, var(--cream-50), #ffffff);">
+                 style="border-bottom:1px solid var(--line); background: linear-gradient(135deg, var(--cream-50), var(--surface-1));">
                 <div class="inline-flex items-center gap-2 mb-3 flex-wrap">
                     <span class="badge ${cfg.badge}"><i class="fas ${cfg.icon}"></i> ${cfg.label}</span>
                     <span class="badge badge-rose"><i class="fas fa-star"></i> ${data.xp || 10} XP</span>
@@ -1404,6 +2057,39 @@ async function loadActivity() {
 
     if (data.type === 'quiz' && data.time_limit) startQuizTimer(data.time_limit);
     if (isCustom) loadTaskPhotos();
+
+    // 🔧 FIX (П.13): восстановление черновика и подписка на изменения для теста/квиза
+    if (isTest) {
+        const questions = data.questions || [];
+        const draft = loadTestDraft();
+        if (draft) {
+            const restored = restoreTestDraft(draft, questions);
+            if (restored > 0) {
+                const note = document.createElement('div');
+                note.className = 'mb-4 p-3 rounded-xl text-sm';
+                note.style.background = 'var(--peach-50)';
+                note.style.border = '1px solid var(--peach-200)';
+                note.style.color = 'var(--peach-700)';
+                note.innerHTML = `<i class="fas fa-info-circle mr-1"></i> Восстановлены сохранённые ответы (${restored}). Продолжите попытку или измените ответы.`;
+                const qContainer = document.getElementById('testQuestions');
+                if (qContainer && qContainer.parentNode) {
+                    qContainer.parentNode.insertBefore(note, qContainer);
+                }
+            }
+        }
+        // Подписка на изменения
+        questions.forEach(q => {
+            const isText = (q.question_type || 'choice') === 'text';
+            if (isText) {
+                const el = document.querySelector(`[name="q_${q.id}"]`);
+                if (el) el.addEventListener('input', saveTestDraft);
+            } else {
+                document.querySelectorAll(`input[name="q_${q.id}"]`).forEach(r => {
+                    r.addEventListener('change', saveTestDraft);
+                });
+            }
+        });
+    }
 }
 
 function startQuizTimer(seconds) {
@@ -1479,6 +2165,97 @@ function resetTestForm() {
     if (resultDiv) resultDiv.innerHTML = '';
 }
 
+// 🔧 NEW (III.B): тренировка по ошибкам (без оценки и без XP)
+function startPractice() {
+    if (!_currentActivityData || !_currentActivityData.questions) return;
+    const qids = (state._lastFailedQuestionIds || []).map(Number);
+    if (!qids.length) {
+        alert('Нет вопросов для повторения');
+        return;
+    }
+
+    const detailsMap = new Map();
+    (state._lastTestDetails || []).forEach(d => detailsMap.set(Number(d.id), d));
+
+    const failed = _currentActivityData.questions
+        .map((q, idx) => ({ q, idx: idx + 1 }))
+        .filter(item => qids.includes(Number(item.q.id)));
+
+    if (!failed.length) { alert('Нет вопросов для повторения'); return; }
+
+    document.getElementById('practiceModal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'practiceModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) document.getElementById('practiceModal').remove()">
+            <div class="modal" style="max-width: 720px;">
+                <div class="modal-header">
+                    <h2 style="margin:0;">
+                        <i class="fas fa-lightbulb" style="color:var(--rose-400);"></i>
+                        Повторить за 5 минут
+                    </h2>
+                    <button onclick="document.getElementById('practiceModal').remove()" class="btn-icon">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-mute text-sm mb-4">
+                        Разбор вопросов, в которых вы ошиблись. Тренировка не влияет на рейтинг и не начисляет XP.
+                    </p>
+                    <div class="space-y-4">
+                        ${failed.map(({ q, idx }) => {
+                            const d = detailsMap.get(Number(q.id)) || {};
+                            const isText = (q.question_type || 'choice') === 'text';
+                            let correctText = '';
+                            if (isText) {
+                                correctText = d.correct_answer || '';
+                            } else {
+                                const cIdx = Number(d.correct_answer);
+                                correctText = (q.options && q.options[cIdx] !== undefined) ? q.options[cIdx] : '';
+                            }
+                            const userAnswer = d.user_answer !== undefined ? d.user_answer : null;
+                            let userAnswerText = '';
+                            if (userAnswer !== null) {
+                                if (isText) userAnswerText = String(userAnswer);
+                                else {
+                                    const uIdx = Number(userAnswer);
+                                    userAnswerText = (q.options && q.options[uIdx] !== undefined) ? q.options[uIdx] : '—';
+                                }
+                            }
+
+                            return `
+                                <div class="p-4 rounded-xl" style="background:var(--cream-50); border:1px solid var(--line);">
+                                    <div class="font-bold text-ink mb-2" style="overflow-wrap: anywhere;">
+                                        <span class="chip" style="margin-right:8px;">#${idx}</span>
+                                        ${escapeHtml(q.text)}
+                                    </div>
+                                    ${userAnswer !== null ? `
+                                        <div class="text-sm mb-1" style="color:var(--coral-500);">
+                                            <i class="fas fa-times-circle"></i> Ваш ответ: <b>${escapeHtml(userAnswerText || '—')}</b>
+                                        </div>` : ''}
+                                    <div class="text-sm" style="color:var(--mint-500);">
+                                        <i class="fas fa-check-circle"></i> Правильный ответ: <b>${escapeHtml(String(correctText))}</b>
+                                    </div>
+                                </div>`;
+                        }).join('')}
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button onclick="document.getElementById('practiceModal').remove(); navigate('materials');"
+                            class="btn btn-secondary">
+                        <i class="fas fa-book-open"></i> Открыть лекцию
+                    </button>
+                    <button onclick="document.getElementById('practiceModal').remove()"
+                            class="btn btn-primary">
+                        Понятно
+                    </button>
+                </div>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+}
+
 async function submitTestAnswers(auto = false) {
     if (quizTimerInterval) { clearInterval(quizTimerInterval); quizTimerInterval = null; }
 
@@ -1512,6 +2289,14 @@ async function submitTestAnswers(auto = false) {
 
     applyTestResults(questions, res.data?.details || []);
 
+    // 🔧 NEW (III.B): сохраняем детали и failed-ids для тренировки
+    if (Array.isArray(res.data?.details)) {
+        state._lastTestDetails = res.data.details;
+        state._lastFailedQuestionIds = res.data.details
+            .filter(d => !d.is_correct)
+            .map(d => Number(d.id));
+    }
+
     if (!res.ok) {
         if (resultDiv) {
             resultDiv.innerHTML = `
@@ -1519,9 +2304,15 @@ async function submitTestAnswers(auto = false) {
                      style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
                     <div class="font-bold text-lg mb-1">${res.data.message || 'Тест не пройден'}</div>
                     <div>Правильных ответов: <strong>${res.data.score || 0}%</strong> (нужно 70%)</div>
-                    <button onclick="resetTestForm()" class="btn btn-danger mt-3">
-                        <i class="fas fa-redo"></i> Попробовать снова
-                    </button>
+                    <div class="mt-3 flex items-center justify-center gap-2 flex-wrap">
+                        <button onclick="resetTestForm()" class="btn btn-danger">
+                            <i class="fas fa-redo"></i> Попробовать снова
+                        </button>
+                        ${state._lastFailedQuestionIds.length ? `
+                        <button onclick="startPractice()" class="btn btn-secondary">
+                            <i class="fas fa-lightbulb"></i> Повторить за 5 минут
+                        </button>` : ''}
+                    </div>
                 </div>`;
         }
     } else {
@@ -1529,18 +2320,64 @@ async function submitTestAnswers(auto = false) {
             state.baseExperience += Number(res.data.xp) || 0;
             state.experience = state.baseExperience;
         }
+        // 🔧 FIX (П.13): успешная сдача — черновик больше не нужен
+        clearTestDraft();
+
+        // 🔧 FIX (П.14): показываем «X из Y», номера вопросов с ошибками, отличие повторной попытки
+        const details = Array.isArray(res.data.details) ? res.data.details : [];
+        const total = details.length || questions.length;
+        const correct = details.filter(d => d.is_correct).length;
+        const failedIds = details.filter(d => !d.is_correct).map(d => Number(d.id));
+        const failedNums = failedIds
+            .map(id => {
+                const idx = questions.findIndex(q => Number(q.id) === id);
+                return idx >= 0 ? idx + 1 : null;
+            })
+            .filter(n => n !== null);
+
+        const failedNoteHtml = failedNums.length
+            ? `<div class="text-sm text-ink">Вопросы для повторения: <b>${failedNums.join(', ')}</b></div>`
+            : '';
+
+        // 🔧 NEW (III.B): кнопка тренировки, если есть ошибки
+        const practiceBtn = failedIds.length
+            ? `<button onclick="startPractice()" class="btn btn-secondary btn-sm">
+                   <i class="fas fa-lightbulb"></i> Повторить за 5 минут
+               </button>`
+            : '';
+
         if (actionDiv) {
-            actionDiv.innerHTML = `
-                <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
-                     style="background:var(--mint-50); border:1px solid var(--mint-200);">
-                    <div style="font-size: 3.5rem;">🎉</div>
-                    <div class="font-extrabold text-lg" style="color: var(--mint-500);">
-                        ${res.data.already ? 'Вы уже проходили этот тест' : `+${res.data.xp} XP · Результат: ${res.data.score}%`}
-                    </div>
-                    <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
-                        <i class="fas fa-check-circle"></i> Тест пройден
-                    </div>
-                </div>`;
+            if (res.data.already) {
+                actionDiv.innerHTML = `
+                    <div class="flex flex-col items-center gap-2 py-6 px-4 rounded-2xl text-center"
+                         style="background:var(--mint-50); border:1px solid var(--mint-200);">
+                        <div style="font-size: 3.5rem;">🎉</div>
+                        <div class="font-extrabold text-lg" style="color: var(--mint-500);">
+                            Вы уже проходили этот тест
+                        </div>
+                        <div class="text-ink font-bold">
+                            Текущая попытка: ${correct} из ${total} (${res.data.score || 0}%)
+                        </div>
+                        <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
+                            <i class="fas fa-check-circle"></i> Тест пройден
+                        </div>
+                        ${failedNoteHtml}
+                        ${practiceBtn}
+                        <div class="text-xs text-mute mt-1">Повторное прохождение не начисляет XP</div>
+                    </div>`;
+            } else {
+                actionDiv.innerHTML = `
+                    <div class="flex flex-col items-center gap-3 py-6 rounded-2xl">
+                        <div style="font-size: 3.5rem;">🎉</div>
+                        <div class="font-extrabold text-lg" style="color: var(--mint-500);">
+                            +${res.data.xp} XP · Результат: ${correct} из ${total} (${res.data.score || 0}%)
+                        </div>
+                        <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
+                            <i class="fas fa-check-circle"></i> Тест пройден
+                        </div>
+                        ${practiceBtn}
+                    </div>`;
+            }
         }
     }
 }
@@ -1563,7 +2400,6 @@ async function submitCustomTask() {
         return;
     }
 
-    // Фото загружаем до /complete, чтобы сервер их увидел
     if (hasNewPhotos) {
         await uploadTaskPhotosFromInput(photoInput);
     }
@@ -1587,15 +2423,37 @@ async function submitCustomTask() {
         return;
     }
 
+    // 🔧 FIX (П.12): убираем подсказку «прикрепите фото» после отправки
+    document.querySelector('.photo-hint')?.remove();
     loadTaskPhotos();
+
+    // 🔧 FIX (П.12): подтверждение с текстом ответа/пояснения и временем сдачи
+    const hasExplanation = explanation.length > 0;
+    const hasPhotos = existingPhotosCount > 0 || hasNewPhotos;
+    const photoNote = hasExplanation
+        ? 'Фото не требуется.'
+        : (hasPhotos ? 'Фото сохранено.' : '');
+    const nowStr = formatDate(new Date().toISOString());
 
     if (actionDiv) {
         actionDiv.innerHTML = `
-            <div class="p-5 rounded-2xl text-center"
+            <div class="p-5 rounded-2xl"
                  style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
-                <div class="text-3xl mb-2"><i class="fas fa-clock"></i></div>
-                <div class="font-bold text-lg mb-1">Отправлено на проверку преподавателю</div>
-                <div class="text-sm">Опыт будет начислен после проверки работы.</div>
+                <div class="text-center text-3xl mb-2"><i class="fas fa-clock"></i></div>
+                <div class="font-bold text-lg mb-2 text-center">Работа отправлена на проверку</div>
+                <div class="text-sm text-center mb-3">
+                    Пояснение сохранено. ${photoNote} После проверки здесь появится результат.
+                </div>
+                <div class="p-3 rounded-xl mb-2" style="background:var(--surface-1); border:1px solid var(--line);">
+                    <div class="text-xs uppercase font-bold text-mute mb-1">Ваш ответ</div>
+                    <div class="font-bold text-ink" style="overflow-wrap: anywhere;">${escapeHtml(answer)}</div>
+                </div>
+                ${hasExplanation ? `
+                    <div class="p-3 rounded-xl mb-2" style="background:var(--surface-1); border:1px solid var(--line);">
+                        <div class="text-xs uppercase font-bold text-mute mb-1">Пояснение</div>
+                        <div class="text-ink whitespace-pre-wrap" style="font-size: 13px; overflow-wrap: anywhere;">${escapeHtml(explanation)}</div>
+                    </div>` : ''}
+                <div class="text-xs text-mute text-center mt-2">Отправлено: ${escapeHtml(nowStr)}</div>
             </div>`;
     }
 }
@@ -1639,8 +2497,7 @@ async function completeActivity() {
     state.experience = state.baseExperience;
     if (action) {
         action.innerHTML = `
-            <div class="flex flex-col items-center gap-3 py-6 rounded-2xl"
-                 style="background:var(--mint-50); border:1px solid var(--mint-200);">
+            <div class="flex flex-col items-center gap-3 py-6 rounded-2xl">
                 <div style="font-size: 3.5rem;">🎉</div>
                 <div class="font-extrabold text-lg" style="color: var(--mint-500);">+${data.xp} XP</div>
                 <div class="flex items-center gap-2 font-bold" style="color:var(--mint-500);">
@@ -1654,8 +2511,15 @@ async function loadTaskPhotos() {
     const res = await api(`/api/activities/${state.activityId}/photos`);
     const list = document.getElementById('photosList');
     if (!list) return;
+
+    // 🔧 FIX (П.12): для сданных работ без фото — нейтральное сообщение
+    const submitted = _currentActivityData
+        && ['pending', 'completed', 'needs_revision'].includes(_currentActivityData.status);
+
     if (!res.ok || !res.data.photos || !res.data.photos.length) {
-        list.innerHTML = '<span class="text-xs text-mute">Фото пока нет</span>';
+        list.innerHTML = `<span class="text-xs text-mute">${submitted
+            ? 'Фото не приложено — достаточно текстового пояснения'
+            : 'Фото пока нет'}</span>`;
         return;
     }
     list.innerHTML = res.data.photos.map(p => `
@@ -1671,7 +2535,7 @@ function renderLeaderboardPage() {
     return `
         <div class="page-wrap fade-in" style="max-width: 780px;">
             <div class="page-header">
-                <div class="page-header-icon" style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); color: #fff;">
+                <div class="page-header-icon" style="background: linear-gradient(135deg, var(--rose-400), var(--rose-600)); color: var(--on-accent);">
                     <i class="fas fa-trophy"></i>
                 </div>
                 <div class="page-header-text">
@@ -1710,7 +2574,7 @@ async function loadLeaderboard() {
         const isMe = Number(l.id) === Number(state.userId);
         return `
             <div class="card p-4 flex items-center gap-4"
-                 style="${isMe ? 'border-color:var(--rose-300); background: linear-gradient(135deg, var(--rose-50), #fff); box-shadow: 0 8px 24px -8px rgba(236,72,153,.35);' : ''}">
+                 style="${isMe ? 'border-color:var(--rose-300); background: linear-gradient(135deg, var(--rose-50), var(--surface-1)); box-shadow: 0 8px 24px -8px rgba(236,72,153,.35);' : ''}">
                 <div class="w-12 h-12 rounded-xl flex items-center justify-center font-extrabold text-lg shrink-0"
                      style="${i < 3 ? 'background: linear-gradient(135deg, var(--rose-100), var(--rose-200)); color:var(--rose-600);' : 'background:var(--cream-100); color:var(--mute);'}">
                     ${i < 3 ? medals[i] : i + 1}
@@ -1862,6 +2726,9 @@ async function loadTeacherHomeStats() {
 }
 
 // ============ ЖУРНАЛ (преподаватель) ============
+// 🔧 П.01: флаг загрузки журнала (используется для блокировки действий и календаря)
+let _journalLoading = false;
+
 function renderTeacherStudents() {
     injectCustomStyles();
     const groups = ['3-1', '3-2', '4-1'];
@@ -1886,7 +2753,7 @@ function renderTeacherStudents() {
                     <p>Даты занятий и отметки студентов</p>
                 </div>
                 <div class="flex items-center gap-2 flex-wrap">
-                    <button onclick="openAddLessonDatesModal()" class="btn btn-primary btn-sm">
+                    <button onclick="openAddLessonDatesModal()" class="btn btn-primary btn-sm" id="journalAddDatesBtn">
                         <i class="fas fa-calendar-plus"></i> Добавить даты занятий
                     </button>
                     <button onclick="navigate('teacher-materials')" class="btn btn-secondary btn-sm">
@@ -1908,9 +2775,21 @@ function renderTeacherStudents() {
     `;
 }
 
+// 🔧 П.01: при смене группы — сброс старых дат + закрытие открытого календаря
 function setJournalGroup(group) {
+    if (state.teacherGroupFilter === group && !_journalLoading) return;
+
     state.teacherGroupFilter = group;
     state.journalGroup = group;
+    // Сбрасываем список дат, чтобы календарь не показал даты прошлой группы
+    state.journalLessons = [];
+    _journalStudents = [];
+
+    // Если открыт календарь для старой группы — закрываем (П.01)
+    if (document.getElementById('addLessonDatesModal')) {
+        closeAddLessonDatesModal();
+    }
+
     document.querySelectorAll('.journal-group-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.group === group);
     });
@@ -1921,9 +2800,35 @@ async function loadJournal(group) {
     injectCustomStyles();
     const c = document.getElementById('journalContent');
     if (!c) return;
+
+    // 🔧 П.01: показываем скелетон и блокируем действия на время загрузки
+    _journalLoading = true;
+    const addBtn = document.getElementById('journalAddDatesBtn');
+    if (addBtn) addBtn.disabled = true;
+    c.innerHTML = `
+        <div class="panel">
+            <div class="panel-header">
+                <div class="skeleton skeleton-line" style="width:160px;"></div>
+                <div class="skeleton skeleton-line" style="width:200px;"></div>
+            </div>
+            <div class="panel-body">
+                <div class="skeleton skeleton-line" style="width:80%;"></div>
+                <div class="skeleton skeleton-line" style="width:70%;"></div>
+                <div class="skeleton skeleton-line" style="width:60%;"></div>
+            </div>
+        </div>`;
+
     state.journalGroup = group;
 
     const { ok, data } = await api(`/api/teacher/journal/${group}`);
+
+    // 🔧 П.01: если пользователь уже переключил другую группу — игнорируем устаревший ответ
+    if (state.journalGroup !== group) return;
+
+    _journalLoading = false;
+    const addBtn2 = document.getElementById('journalAddDatesBtn');
+    if (addBtn2) addBtn2.disabled = false;
+
     if (!ok) {
         c.innerHTML = `
             <div class="panel p-8 text-center" style="color:var(--coral-500);">
@@ -1936,6 +2841,12 @@ async function loadJournal(group) {
     _journalStudents = data.students || [];
     state.journalLessons = Array.isArray(data.lessons) ? data.lessons.slice().sort() : [];
     renderJournalTable(group);
+
+    // 🔧 П.01: если календарь открыт — перерисовываем с актуальными датами группы
+    if (document.getElementById('calRoot')) {
+        renderCalendar();
+        updateSelectedDatesUI();
+    }
 }
 
 function renderJournalTable(group) {
@@ -2315,6 +3226,10 @@ function openAddLessonDatesModal() {
     _calViewMonth = now.getMonth();
     _calSelectedDates = new Set();
 
+    // 🔧 П.01: заголовок с текущей группой
+    const groupLabel = (state.journalGroup || state.teacherGroupFilter || '3-1').replace('-', '.');
+    const isLoading = _journalLoading;
+
     const modal = document.createElement('div');
     modal.id = 'addLessonDatesModal';
     modal.innerHTML = `
@@ -2326,7 +3241,12 @@ function openAddLessonDatesModal() {
                              style="background:var(--lav-100); color:var(--lav-500);">
                             <i class="fas fa-calendar-plus"></i>
                         </div>
-                        <h2 style="margin:0;">Даты занятий</h2>
+                        <div class="min-w-0">
+                            <h2 style="margin:0;">Даты занятий</h2>
+                            <div class="text-xs text-mute truncate">
+                                Группа ${groupLabel}
+                            </div>
+                        </div>
                     </div>
                     <button type="button" class="btn-icon" onclick="closeAddLessonDatesModal()">
                         <i class="fas fa-times"></i>
@@ -2334,6 +3254,14 @@ function openAddLessonDatesModal() {
                 </div>
 
                 <div class="modal-body space-y-4">
+                    ${isLoading ? `
+                        <div class="p-3 rounded-xl text-sm flex items-center gap-2"
+                             style="background:var(--lav-50); border:1px solid var(--lav-200); color:var(--lav-500);">
+                            <i class="fas fa-spinner fa-spin"></i>
+                            Загружаем даты группы ${groupLabel}…
+                        </div>
+                    ` : ''}
+
                     <div class="text-xs text-mute">
                         Нажимайте на дни в календаре, чтобы выбрать сразу несколько занятий.
                         Уже добавленные даты отмечены серым.
@@ -2363,7 +3291,8 @@ function openAddLessonDatesModal() {
                     <button type="button" class="btn btn-secondary" onclick="closeAddLessonDatesModal()">
                         Отмена
                     </button>
-                    <button type="button" class="btn btn-primary" onclick="submitLessonDates()">
+                    <button type="button" class="btn btn-primary" onclick="submitLessonDates()" id="calSubmitBtn"
+                            ${isLoading ? 'disabled' : ''}>
                         <i class="fas fa-check"></i> Внести даты
                     </button>
                 </div>
@@ -2392,7 +3321,11 @@ function renderCalendar() {
 
     const startWeekday = (firstDay.getDay() + 6) % 7;
 
-    const existingSet = new Set(state.journalLessons || []);
+    // 🔧 П.01: если журнал ещё грузится — не помечаем «существующие» даты
+    // (чтобы не показать даты старой группы). После loadJournal перерисуем.
+    const existingSet = _journalLoading
+        ? new Set()
+        : new Set(state.journalLessons || []);
     const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
     let cellsHtml = '';
@@ -2416,12 +3349,14 @@ function renderCalendar() {
             </button>`;
     }
 
+    const groupLabel = (state.journalGroup || state.teacherGroupFilter || '3-1').replace('-', '.');
+
     root.innerHTML = `
         <div class="cal-header">
             <button type="button" class="btn-icon" onclick="changeCalMonth(-1)">
                 <i class="fas fa-chevron-left"></i>
             </button>
-            <div class="font-bold text-ink">${MONTH_NAMES_RU[month]} ${year}</div>
+            <div class="font-bold text-ink">${MONTH_NAMES_RU[month]} ${year} · Группа ${groupLabel}</div>
             <button type="button" class="btn-icon" onclick="changeCalMonth(1)">
                 <i class="fas fa-chevron-right"></i>
             </button>
@@ -2497,6 +3432,11 @@ function removeCalDate(iso) {
 }
 
 async function submitLessonDates() {
+    // 🔧 П.01: не даём отправить, пока грузятся актуальные даты группы
+    if (_journalLoading) {
+        alert('Подождите, журнал ещё загружается');
+        return;
+    }
     if (!_calSelectedDates.size) {
         alert('Выберите хотя бы одну дату');
         return;
@@ -2753,10 +3693,18 @@ function navigate(page, params = {}, opts = {}) {
         }
     }
 
+    // 🔧 FIX (П.3): сохраняем UI-состояние при навигации
+    saveUIState();
     render();
 }
 
 function render() {
+    // 🔧 FIX (П.3): один раз восстанавливаем UI-состояние после F5 (до расчёта контента)
+    if (state.isAuthenticated && !_uiRestored) {
+        _uiRestored = true;
+        restoreUIState();
+    }
+
     const contentHtml = (() => {
         if (!state.isAuthenticated) {
             if (state.currentPage === 'register') return renderRegisterPage();
@@ -2801,6 +3749,8 @@ function render() {
     }
 
     bindForms();
+    // 🔧 FIX (П.3): всегда сохраняем актуальное состояние
+    saveUIState();
 }
 
 function bindForms() {
@@ -2841,6 +3791,9 @@ function bindForms() {
             state.currentPage = state.role === 'teacher' ? 'teacher-materials' : 'materials';
             state.activityId = null;
             _currentActivityData = null;
+            // 🔧 FIX (П.3): после логина начинаем с домашней страницы, не восстанавливаем старое
+            try { localStorage.removeItem('cryptolab_ui'); } catch (e) {}
+            _uiRestored = true;
             history.replaceState({ page: state.currentPage, activityId: null }, '');
             render();
         };
@@ -3159,6 +4112,9 @@ function logout() {
     state.currentPage = 'login';
     state.activityId = null;
     _currentActivityData = null;
+    // 🔧 FIX (П.3): очищаем сохранённое UI-состояние
+    try { localStorage.removeItem('cryptolab_ui'); } catch (e) {}
+    _uiRestored = false;
     api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     history.replaceState({ page: 'login', activityId: null }, '');
     render();
