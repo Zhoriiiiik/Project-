@@ -67,6 +67,8 @@ let state = {
     // === 🔧 NEW: раздел III (студент) ===
     lectureNotes: null,
     prepPlan: null,
+    _prepPlan: null,
+    _scenarioId: null,
 
     // === 🔧 NEW: П.10 — возврат к открытой карточке ===
     _returnScrollY: 0,
@@ -112,6 +114,7 @@ let _editLecFileType = null;
 
 let quizTimerInterval = null;
 let quizTimeLeft = 0;
+let _editCountdownInterval = null;
 
 let _calViewYear = new Date().getFullYear();
 let _calViewMonth = new Date().getMonth();
@@ -167,6 +170,15 @@ function restoreUIState() {
 }
 
 window.addEventListener('beforeunload', saveUIState);
+
+window.addEventListener('beforeunload', () => {
+    try {
+        if (state.currentPage === 'activity' && _currentActivityData &&
+            (_currentActivityData.type === 'test' || _currentActivityData.type === 'quiz')) {
+            saveTestDraft();
+        }
+    } catch (e) {}
+});
 
 // 🔧 FIX (П.10): natural-сортировка по названию (для «Тест: 2» → «Тест: 10»)
 function naturalSort(a, b) {
@@ -225,7 +237,7 @@ function restoreTestDraft(draft, questions) {
     return restored;
 }
 
-// 🔧 NEW (III.C): локальное хранилище заметок студента
+// 🔧 NEW (III.C): локальное хранилище заметок студента (legacy — не используется)
 function notesKey() {
     return `cryptolab_notes_${state.userId || 'anon'}`;
 }
@@ -1082,31 +1094,25 @@ async function loadStudentJournal() {
     `;
 }
 
-// 🔧 NEW (III.C): сводка заметок в профиле
-function renderStudentNotesSummary() {
+// 🔧 NEW (III.C): сводка заметок в профиле (серверные данные)
+async function renderStudentNotesSummary() {
     const c = document.getElementById('studentNotesSummary');
     if (!c) return;
-
-    const notes = loadNotes().slice().sort((a, b) =>
-        new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
-    );
-
+    const { ok, data } = await api('/api/lecture-notes');
+    const notes = ok ? (data.notes || []) : [];
     if (!notes.length) {
-        c.innerHTML = `
-            <div class="text-sm" style="color: var(--mute);">
-                <i class="fas fa-info-circle mr-1"></i>
-                Заметок пока нет. Откройте любую лекцию и добавьте заметку или вопрос — они появятся здесь
-                и будут собираться в один список перед занятием.
-            </div>`;
+        c.innerHTML = `<div class="text-sm" style="color: var(--mute);">
+            <i class="fas fa-info-circle mr-1"></i>
+            Заметок пока нет. Откройте лекцию и добавьте заметку — она появится здесь.
+        </div>`;
         return;
     }
-
     c.innerHTML = `
         <div class="note-summary">
             <div class="note-summary-head">
                 <div class="note-summary-title">
                     <i class="fas fa-list-check" style="color: var(--rose-400);"></i>
-                    <span>Перед занятием — ${notes.length} замет${notes.length === 1 ? 'ка' : (notes.length >= 2 && notes.length <= 4 ? 'ки' : 'ок')}</span>
+                    <span>Перед занятием — ${notes.length}</span>
                 </div>
             </div>
             <div class="note-list">
@@ -1117,24 +1123,22 @@ function renderStudentNotesSummary() {
                         </div>
                         <div class="note-main">
                             <div class="note-meta">
-                                <span class="note-lecture">${escapeHtml(n.lectureTitle || 'Лекция')}</span>
+                                <span class="note-lecture">${escapeHtml(n.lecture_title || 'Лекция')}</span>
                                 ${n.page ? `<span class="note-page">стр. ${n.page}</span>` : ''}
-                                ${n.kind === 'question' ? '<span class="badge badge-lav" style="font-size:10px; padding:1px 6px;">Вопрос</span>' : ''}
                             </div>
                             <div class="note-text">${escapeHtml(n.text)}</div>
                         </div>
                         <div class="note-actions">
-                            <button class="icon-btn" title="Удалить"
-                                    onclick="removeNote(${n.id})">
+                            <button class="icon-btn" title="Удалить" onclick="deleteLectureNote(${n.id})">
                                 <i class="fas fa-trash" style="font-size: 12px;"></i>
                             </button>
                         </div>
-                    </div>
-                `).join('')}
+                    </div>`).join('')}
             </div>
         </div>`;
 }
 
+// legacy — оставлен, но не используется (заметки теперь на сервере)
 function removeNote(noteId) {
     const notes = loadNotes().filter(n => n.id !== noteId);
     saveNotes(notes);
@@ -1280,7 +1284,9 @@ async function loadMaterials() {
     _allActivities = actRes.ok ? actRes.data : [];
     renderActivityGrid();
 
-    // 🔧 NEW (III.A): план подготовки
+    // 🔧 NEW (III.A): план подготовки с сервера
+    const prepRes = await api('/api/student/prep-plan');
+    state._prepPlan = prepRes.ok ? prepRes.data.plan : null;
     const prepContainer = document.getElementById('prepPlanContainer');
     if (prepContainer) prepContainer.innerHTML = renderPrepPlan();
 
@@ -1288,90 +1294,79 @@ async function loadMaterials() {
     restoreScrollIfNeeded();
 }
 
-// 🔧 NEW (III.A): план подготовки к следующей паре
+// 🔧 NEW (III.A): план подготовки к следующей паре (данные преподавателя)
 function renderPrepPlan() {
-    // Ищем первую незавершённую активность как «следующую цель»
-    const next = _allActivities.find(a => a.status !== 'completed');
-
-    const head = `
-        <div class="prep-plan-head">
-            <div class="prep-plan-title">
-                <i class="fas fa-calendar-check"></i>
-                План подготовки к следующей паре
-            </div>
-            <div class="prep-plan-meta">
-                <span class="prep-plan-date">
-                    <i class="fas fa-clock"></i> К следующему занятию
-                </span>
-                ${next ? `<span class="prep-plan-total"><i class="fas fa-hourglass-half"></i> ~8 мин</span>` : ''}
+    const plan = state._prepPlan;
+    if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) {
+        return `
+        <div class="prep-plan">
+            <div class="prep-plan-head">
+                <div class="prep-plan-title">
+                    <i class="fas fa-calendar-check"></i>
+                    План подготовки к следующей паре
+                </div>
+                <div class="prep-plan-meta">
+                    <span class="chip">Преподаватель ещё не добавил план</span>
+                </div>
             </div>
         </div>`;
-
-    if (!next) {
-        return `
-            <div class="prep-plan">
-                ${head}
-                <div class="prep-plan-empty">
-                    Все текущие задания выполнены — можно переходить к следующей теме.
-                </div>
-            </div>`;
     }
 
-    const cfg = TYPE_CONFIG[next.type] || TYPE_CONFIG.custom;
-    const firstLecture = _allLectures.length ? _allLectures[0] : null;
-
-    const steps = [
-        {
-            icon: 'fa-book-open',
-            title: `Продолжить: ${next.title}`,
-            time: '5 мин',
-            action: 'Продолжить',
-            onClick: `openActivityCard(${next.id})`
-        },
-        {
-            icon: 'fa-book',
-            title: firstLecture
-                ? `Материал: ${firstLecture.title}`
-                : 'Материал к теме',
-            time: '2 мин',
-            action: 'Открыть страницу',
-            onClick: firstLecture
-                ? `openLecture(${firstLecture.id})`
-                : `navigate('materials')`
-        },
-        {
-            icon: 'fa-note-sticky',
-            title: 'Заметка или вопрос к занятию',
-            time: '1 мин',
-            action: 'Добавить заметку',
-            onClick: firstLecture
-                ? `_currentLectureMeta={id:${firstLecture.id},title:${JSON.stringify(firstLecture.title)}};openNoteModal()`
-                : `alert('Сначала откройте нужную лекцию')`
-        }
-    ];
+    const stepsHtml = plan.steps.map((st, idx) => {
+        const icon = st.lecture_id ? 'fa-book' : st.activity_id ? 'fa-tasks' : 'fa-note-sticky';
+        return `
+            <li class="prep-step">
+                <div class="prep-step-icon"><i class="fas ${icon}"></i></div>
+                <div class="prep-step-main">
+                    <div class="prep-step-title">${escapeHtml(st.title || '')}</div>
+                    <div class="prep-step-meta">
+                        <span class="prep-step-time">
+                            <i class="fas fa-hourglass-half"></i> ${escapeHtml(st.time || '')}
+                        </span>
+                    </div>
+                </div>
+                <button class="prep-step-action" onclick="executePrepStep(${idx})">
+                    ${escapeHtml(st.action || 'Открыть')} <i class="fas fa-arrow-right"></i>
+                </button>
+            </li>`;
+    }).join('');
 
     return `
         <div class="prep-plan">
-            ${head}
-            <ol class="prep-steps">
-                ${steps.map(s => `
-                    <li class="prep-step">
-                        <div class="prep-step-icon"><i class="fas ${s.icon}"></i></div>
-                        <div class="prep-step-main">
-                            <div class="prep-step-title">${escapeHtml(s.title)}</div>
-                            <div class="prep-step-meta">
-                                <span class="prep-step-time">
-                                    <i class="fas fa-hourglass-half"></i> ${s.time}
-                                </span>
-                            </div>
-                        </div>
-                        <button class="prep-step-action" onclick="${s.onClick}">
-                            ${escapeHtml(s.action)} <i class="fas fa-arrow-right"></i>
-                        </button>
-                    </li>
-                `).join('')}
-            </ol>
+            <div class="prep-plan-head">
+                <div class="prep-plan-title">
+                    <i class="fas fa-calendar-check"></i>
+                    ${escapeHtml(plan.title || 'План подготовки к следующей паре')}
+                </div>
+                <div class="prep-plan-meta">
+                    ${plan.date ? `
+                        <span class="prep-plan-date">
+                            <i class="fas fa-calendar-day"></i> ${escapeHtml(formatLessonDate(plan.date))}
+                        </span>` : ''}
+                </div>
+            </div>
+            <ol class="prep-steps">${stepsHtml}</ol>
         </div>`;
+}
+
+async function executePrepStep(idx) {
+    const plan = state._prepPlan;
+    if (!plan || !plan.steps || !plan.steps[idx]) return;
+    const st = plan.steps[idx];
+
+    if (st.lecture_id) {
+        await openLecture(Number(st.lecture_id));
+        return;
+    }
+    if (st.activity_id) {
+        openActivityCard(Number(st.activity_id));
+        return;
+    }
+    if (st.type === 'note') {
+        navigate('profile');
+        return;
+    }
+    navigate('materials');
 }
 
 async function openLecture(id) {
@@ -1394,6 +1389,7 @@ async function openLecture(id) {
     }
 }
 
+// 🔧 NEW (III.C): модалка лекции + боковая панель заметок
 function showLectureModal(title, fileUrl, textContent, fileName) {
     closeLectureModal();
 
@@ -1402,29 +1398,21 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
 
     const isPdf = isPdfFile(fileName);
     const isImg = isImageFile(fileName);
-
-    // 🔧 П.6: сброс зума при каждом открытии
     _pdfZoom = 1;
 
     let bodyHtml = '';
     if (fileUrl && isPdf) {
-        // 🔧 П.6: панель масштаба PDF + контейнер
         bodyHtml = `
             <div id="pdfContainer"
                  class="modal-body flex flex-col items-center gap-6 relative"
-                 style="background:var(--cream-100);">
+                 style="background:var(--cream-100); overflow:auto; flex:1 1 auto;">
                 <div class="pdf-zoom-bar"
                      style="position: sticky; top: 0; z-index: 20; align-self: flex-end;">
-                    <button onclick="zoomPdf(-0.25)" title="Уменьшить">
-                        <i class="fas fa-minus"></i>
-                    </button>
+                    <button onclick="zoomPdf(-0.25)" title="Уменьшить"><i class="fas fa-minus"></i></button>
                     <span id="pdfZoomValue">100%</span>
-                    <button onclick="zoomPdf(0.25)" title="Увеличить">
-                        <i class="fas fa-plus"></i>
-                    </button>
+                    <button onclick="zoomPdf(0.25)" title="Увеличить"><i class="fas fa-plus"></i></button>
                 </div>
-                <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
-                     id="pdfLoader">
+                <div class="absolute inset-0 flex items-center justify-center pointer-events-none z-10" id="pdfLoader">
                     <div class="card px-5 py-3 flex items-center gap-2 font-medium text-ink">
                         <i class="fas fa-spinner fa-spin" style="color:var(--rose-400);"></i>
                         Загрузка лекции...
@@ -1433,14 +1421,14 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
             </div>`;
     } else if (fileUrl && isImg) {
         bodyHtml = `
-            <div class="modal-body flex flex-col items-center gap-4" style="background:var(--cream-100);">
+            <div class="modal-body flex flex-col items-center gap-4" style="background:var(--cream-100); overflow:auto; flex:1 1 auto;">
                 <img src="${fileUrl}" class="max-w-full rounded-xl shadow-md bg-white" alt="${escapeHtml(fileName)}" />
                 ${textContent ? `<p class="text-ink whitespace-pre-wrap leading-relaxed text-base" style="margin:0;">${escapeHtml(textContent)}</p>` : ''}
             </div>`;
     } else if (fileUrl) {
         const fIcon = getFileIcon(fileName) || { icon: 'fa-file', color: 'text-mute' };
         bodyHtml = `
-            <div class="modal-body space-y-4" style="background:var(--cream-100);">
+            <div class="modal-body space-y-4" style="background:var(--cream-100); overflow:auto; flex:1 1 auto;">
                 <div class="card p-5 flex items-center justify-between gap-4 flex-wrap">
                     <div class="flex items-center gap-3 min-w-0">
                         <div class="w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0" style="background:var(--lav-50); color:var(--lav-500);">
@@ -1458,21 +1446,18 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
                 ${textContent ? `<div class="card p-5"><p class="text-ink whitespace-pre-wrap leading-relaxed" style="margin:0;">${escapeHtml(textContent)}</p></div>` : ''}
             </div>`;
     } else {
-        bodyHtml = `<div class="modal-body"><p class="text-ink whitespace-pre-wrap leading-relaxed text-lg" style="margin:0;">${escapeHtml(textContent || 'Без текста')}</p></div>`;
+        bodyHtml = `<div class="modal-body" style="overflow:auto; flex:1 1 auto;"><p class="text-ink whitespace-pre-wrap leading-relaxed text-lg" style="margin:0;">${escapeHtml(textContent || 'Без текста')}</p></div>`;
     }
 
     const actionsHtml = fileUrl
         ? `
-            <a href="${fileUrl}" download="${escapeHtml(fileName || 'lecture')}"
-               class="btn btn-secondary btn-sm">
+            <a href="${fileUrl}" download="${escapeHtml(fileName || 'lecture')}" class="btn btn-secondary btn-sm">
                 <i class="fas fa-download"></i> Скачать
             </a>
-            <a href="${fileUrl}" target="_blank" rel="noopener"
-               class="btn btn-secondary btn-sm">
+            <a href="${fileUrl}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
                 <i class="fas fa-external-link-alt"></i> Открыть
             </a>` : '';
 
-    // 🔧 NEW (III.C): кнопка «Заметка» в шапке модалки лекции
     const noteBtn = `
         <button onclick="openNoteModal()" class="btn btn-secondary btn-sm" title="Заметка на полях">
             <i class="fas fa-note-sticky"></i>
@@ -1481,7 +1466,7 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
 
     modal.innerHTML = `
         <div class="modal-backdrop" onclick="if(event.target===this) closeLectureModal()">
-            <div class="modal" style="max-width:1024px; height:92vh;">
+            <div class="modal" style="max-width:1180px; height:92vh;">
                 <div class="modal-header">
                     <h2 class="truncate" style="margin:0;">${escapeHtml(title)}</h2>
                     <div class="flex items-center gap-2 shrink-0">
@@ -1492,8 +1477,34 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
                         </button>
                     </div>
                 </div>
-                <div class="flex-1 flex flex-col overflow-hidden">
-                    ${bodyHtml}
+                <div class="lecture-modal-grid">
+                    <div class="lecture-main-col">
+                        ${bodyHtml}
+                    </div>
+                    <aside class="lecture-notes-panel">
+                        <div class="lecture-notes-head">
+                            <span><i class="fas fa-note-sticky" style="color:var(--rose-400);"></i> Заметки</span>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="openNoteModal()">+</button>
+                        </div>
+                        <div class="lecture-notes-list" id="lectureNotesList">
+                            <div class="text-xs text-mute">Загрузка…</div>
+                        </div>
+                        <div class="lecture-notes-form">
+                            <div class="flex gap-2">
+                                <input type="number" id="lectureNotePage" class="form-input" min="1"
+                                       placeholder="Стр." style="width:80px;" />
+                                <select id="lectureNoteKind" class="form-select" style="flex:1;">
+                                    <option value="note">Заметка</option>
+                                    <option value="question">Вопрос</option>
+                                </select>
+                            </div>
+                            <textarea id="lectureNoteText" class="form-textarea" rows="2"
+                                      placeholder="Текст заметки..."></textarea>
+                            <button type="button" class="btn btn-primary btn-sm" onclick="addLectureNoteFromPanel()">
+                                <i class="fas fa-plus"></i> Добавить
+                            </button>
+                        </div>
+                    </aside>
                 </div>
             </div>
         </div>
@@ -1501,6 +1512,66 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
 
     document.body.appendChild(modal);
     if (fileUrl && isPdf) renderPdfInModal(fileUrl);
+    loadLectureNotes();
+}
+
+// 🔧 NEW (III.C): загрузка заметок для текущей лекции
+async function loadLectureNotes() {
+    const list = document.getElementById('lectureNotesList');
+    if (!list || !_currentLectureMeta) return;
+    const { ok, data } = await api(`/api/lectures/${_currentLectureMeta.id}/notes`);
+    if (!ok) {
+        list.innerHTML = '<div class="text-xs text-mute">Не удалось загрузить заметки</div>';
+        return;
+    }
+    const notes = data.notes || [];
+    if (!notes.length) {
+        list.innerHTML = '<div class="text-xs text-mute">Заметок пока нет</div>';
+        return;
+    }
+    list.innerHTML = notes.map(n => `
+        <div class="lecture-note-item ${n.kind === 'question' ? 'is-question' : ''}">
+            <div class="lecture-note-meta">
+                ${n.kind === 'question' ? '<span class="badge badge-lav">Вопрос</span>' : '<span class="badge badge-neutral">Заметка</span>'}
+                ${n.page ? `<span class="note-page">стр. ${n.page}</span>` : ''}
+                <button type="button" class="icon-btn" style="width:22px;height:22px;margin-left:auto;"
+                        onclick="deleteLectureNote(${n.id})" title="Удалить">
+                    <i class="fas fa-trash" style="font-size:10px;"></i>
+                </button>
+            </div>
+            <div class="lecture-note-text">${escapeHtml(n.text)}</div>
+        </div>`).join('');
+}
+
+async function addLectureNoteFromPanel() {
+    if (!_currentLectureMeta) return;
+    const textEl = document.getElementById('lectureNoteText');
+    const pageEl = document.getElementById('lectureNotePage');
+    const kindEl = document.getElementById('lectureNoteKind');
+    const text = (textEl && textEl.value || '').trim();
+    if (!text) return;
+    const res = await api(`/api/lectures/${_currentLectureMeta.id}/notes`, {
+        method: 'POST',
+        body: JSON.stringify({
+            text,
+            page: pageEl && pageEl.value ? Number(pageEl.value) : null,
+            kind: kindEl ? kindEl.value : 'note'
+        })
+    });
+    if (!res.ok) {
+        alert(res.data?.message || 'Не удалось сохранить заметку');
+        return;
+    }
+    if (textEl) textEl.value = '';
+    if (pageEl) pageEl.value = '';
+    await loadLectureNotes();
+    if (document.getElementById('studentNotesSummary')) renderStudentNotesSummary();
+}
+
+async function deleteLectureNote(id) {
+    await api(`/api/lecture-notes/${id}`, { method: 'DELETE' });
+    await loadLectureNotes();
+    if (document.getElementById('studentNotesSummary')) renderStudentNotesSummary();
 }
 
 // 🔧 NEW (П.6): масштаб PDF в модалке
@@ -1629,12 +1700,12 @@ function setNoteKind(btn) {
     btn.classList.add('active');
 }
 
-function saveNoteFromModal() {
+// 🔧 NEW: сохранение заметки через сервер
+async function saveNoteFromModal() {
     if (!_currentLectureMeta) return;
     const textEl = document.getElementById('noteTextInput');
     const pageEl = document.getElementById('notePageInput');
     const kindEl = document.querySelector('#noteModal [data-note-kind].active');
-
     const text = (textEl && textEl.value || '').trim();
     if (!text) {
         const err = document.getElementById('noteError');
@@ -1644,28 +1715,21 @@ function saveNoteFromModal() {
         }
         return;
     }
-
-    const page = pageEl && pageEl.value ? Number(pageEl.value) : null;
-    const kind = kindEl ? kindEl.dataset.noteKind : 'note';
-
-    const notes = loadNotes();
-    notes.push({
-        id: Date.now(),
-        lectureId: _currentLectureMeta.id,
-        lectureTitle: _currentLectureMeta.title,
-        page,
-        kind,
-        text,
-        createdAt: new Date().toISOString()
+    const res = await api(`/api/lectures/${_currentLectureMeta.id}/notes`, {
+        method: 'POST',
+        body: JSON.stringify({
+            text,
+            page: pageEl && pageEl.value ? Number(pageEl.value) : null,
+            kind: kindEl ? kindEl.dataset.noteKind : 'note'
+        })
     });
-    saveNotes(notes);
-
-    document.getElementById('noteModal')?.remove();
-
-    // Обновляем сводку, если открыт профиль
-    if (document.getElementById('studentNotesSummary')) {
-        renderStudentNotesSummary();
+    if (!res.ok) {
+        alert(res.data?.message || 'Не удалось сохранить заметку');
+        return;
     }
+    document.getElementById('noteModal')?.remove();
+    await loadLectureNotes();
+    if (document.getElementById('studentNotesSummary')) renderStudentNotesSummary();
 }
 
 function setFilter(type) {
@@ -1782,12 +1846,139 @@ function renderActivityPage() {
     `;
 }
 
+// 🔧 NEW (III.C): HTML-форма для custom-задачи (создание/редактирование pending)
+function buildCustomFormHtml(data, isEdit, editableUntil) {
+    const prevAnswer = data.answer_text || '';
+    const prevExplanation = data.explanation || '';
+    const countdown = isEdit && editableUntil
+        ? `<div class="mb-3 text-sm">
+               Время на редактирование: <span id="editCountdown" class="edit-countdown" data-until="${editableUntil}">--:--</span>
+           </div>`
+        : '';
+    return `${countdown}
+        <div class="mb-4 p-3 rounded-xl text-sm"
+             style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
+            <i class="fas fa-info-circle"></i>
+            <b>Пояснение или фото обязательны при сдаче.</b>
+            Опишите ход решения в поле ниже или прикрепите фото — без этого работа не отправится.
+        </div>
+        <div class="form-group">
+            <label class="form-label">Введите ответ:</label>
+            <input type="text" id="customAnswerInput" class="form-input" placeholder="Ваш ответ" value="${escapeHtml(prevAnswer)}" />
+        </div>
+        <div class="form-group">
+            <label class="form-label">Пояснение решения (текст):</label>
+            <textarea id="customExplanationInput" class="form-textarea" rows="4" placeholder="Опишите, как вы решали задачу">${escapeHtml(prevExplanation)}</textarea>
+        </div>
+        <div class="form-group">
+            <label class="form-label">Фото решения:</label>
+            <input type="file" id="taskPhotoInput" accept="image/*" multiple
+                   class="form-input" style="padding: 8px 12px; font-size: 13px;" />
+        </div>
+        <button id="customSubmitBtn" onclick="submitCustomTask(${isEdit ? 'true' : 'false'})" class="btn btn-primary btn-lg btn-block">
+            <i class="fas fa-paper-plane"></i> ${isEdit ? 'Сохранить изменения' : 'Отправить на проверку'}
+        </button>
+        <div id="customAnswerResult" class="mt-4"></div>`;
+}
+
+// 🔧 NEW (III.C): рендер секции custom-задачи в зависимости от статуса
+function renderCustomActionHtml(data) {
+    if (data.status === 'completed') {
+        return `
+            <div class="flex items-center gap-3 font-bold text-lg p-4 rounded-2xl"
+                 style="background:var(--mint-50); border:1px solid var(--mint-200); color:var(--mint-500);">
+                <i class="fas fa-check-circle text-2xl"></i> Задача решена
+            </div>`;
+    }
+
+    if (data.status === 'pending') {
+        const firstTime = data.first_submitted_at || data.completed_at;
+        const timeLine = firstTime ? `<div class="text-xs text-mute mb-3">Отправлено: ${escapeHtml(formatDate(firstTime))}</div>` : '';
+        if (data.can_edit) {
+            return `
+                <div class="mb-4 p-4 rounded-xl" style="background:var(--mint-50); border:1px solid var(--mint-200);">
+                    <div class="font-bold text-ink mb-1">Работа отправлена на проверку</div>
+                    <div class="text-sm text-mute">Вы можете редактировать решение, пока не истёк таймер (30 минут с первого отправления).</div>
+                    ${timeLine}
+                </div>
+                ${buildCustomFormHtml(data, true, data.editable_until)}`;
+        }
+        return `
+            <div class="p-5 rounded-2xl"
+                 style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
+                <div class="flex items-center gap-2 font-bold text-lg mb-2">
+                    <i class="fas fa-clock"></i> Отправлено на проверку преподавателю
+                </div>
+                ${timeLine}
+                <div class="text-sm">Ответ: <b>${escapeHtml(data.answer_text || '—')}</b></div>
+                ${data.explanation ? `<div class="text-sm mt-1">Пояснение: ${escapeHtml(data.explanation)}</div>` : ''}
+                <div class="text-sm mt-2 text-mute">Время на редактирование истекло. Ожидайте проверки.</div>
+            </div>`;
+    }
+
+    if (data.status === 'needs_revision') {
+        const rev = data.revision || {};
+        const criterion = rev.criterion || data.revision_criterion || '';
+        const comment = rev.comment || data.revision_comment || '';
+        return `
+            <div class="revision-panel mb-4">
+                <div class="revision-panel-head">
+                    <div class="revision-status" style="color:#b45309;"><i class="fas fa-redo"></i> На доработке</div>
+                </div>
+                ${criterion ? `<div class="text-sm text-ink"><b>Критерий:</b> ${escapeHtml(criterion)}</div>` : ''}
+                ${comment ? `<div class="text-sm text-ink"><b>Комментарий:</b> ${escapeHtml(comment)}</div>` : ''}
+                <div class="p-3 rounded-xl" style="background:var(--surface-1); border:1px solid var(--line);">
+                    <div class="text-xs uppercase font-bold text-mute mb-1">Ваш предыдущий ответ</div>
+                    <div class="font-bold text-ink" style="overflow-wrap:anywhere;">${escapeHtml(data.answer_text || '—')}</div>
+                    ${data.explanation ? `<div class="text-xs uppercase font-bold text-mute mt-2 mb-1">Предыдущее пояснение</div>
+                    <div class="text-ink whitespace-pre-wrap" style="font-size:13px;">${escapeHtml(data.explanation)}</div>` : ''}
+                </div>
+            </div>
+            ${buildCustomFormHtml(data, false, null)}`;
+    }
+
+    const failedNote = data.status === 'failed'
+        ? `<div class="mb-4 p-3 rounded-xl text-sm" style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
+               <i class="fas fa-times-circle mr-1"></i> Преподаватель не зачёл предыдущую попытку. Попробуйте ещё раз.
+           </div>`
+        : '';
+    return failedNote + buildCustomFormHtml(data, false, null);
+}
+
+// 🔧 NEW (III.C): таймер редактирования pending
+function startEditCountdown() {
+    if (_editCountdownInterval) { clearInterval(_editCountdownInterval); _editCountdownInterval = null; }
+    const el = document.getElementById('editCountdown');
+    if (!el) return;
+    const end = new Date(el.dataset.until).getTime();
+    const tick = () => {
+        const diff = end - Date.now();
+        if (diff <= 0) {
+            el.textContent = 'время истекло';
+            el.classList.add('expired');
+            const btn = document.getElementById('customSubmitBtn');
+            if (btn) btn.disabled = true;
+            clearInterval(_editCountdownInterval);
+            _editCountdownInterval = null;
+        } else {
+            const m = Math.floor(diff / 60000);
+            const s = Math.floor((diff % 60000) / 1000);
+            el.textContent = `${m}:${String(s).padStart(2, '0')}`;
+        }
+    };
+    tick();
+    _editCountdownInterval = setInterval(tick, 1000);
+}
+
 async function loadActivity() {
     if (!state.activityId) { navigate('materials', {}, { replace: true }); return; }
 
     const { ok, data } = await api(`/api/activities/${state.activityId}`);
     const container = document.getElementById('activityContent');
     if (!container) return;
+
+    // 🔧 NEW (III.C): сброс таймера редактирования при перезагрузке
+    if (_editCountdownInterval) { clearInterval(_editCountdownInterval); _editCountdownInterval = null; }
 
     if (!ok) {
         container.innerHTML = `
@@ -1913,6 +2104,9 @@ async function loadActivity() {
                 <i class="fas fa-paper-plane"></i> Отправить ответы
             </button>
             <div id="testResult" class="mt-4"></div>`;
+    } else if (isCustom) {
+        // 🔧 NEW (III.C): вся custom-логика делегируется в renderCustomActionHtml
+        actionHtml = renderCustomActionHtml(data);
     } else if (data.status === 'completed') {
         actionHtml = `
             <div class="flex items-center gap-3 font-bold text-lg p-4 rounded-2xl"
@@ -1931,92 +2125,6 @@ async function loadActivity() {
                 ${data.explanation ? `<div class="text-sm mt-1">Пояснение: ${escapeHtml(data.explanation)}</div>` : ''}
                 <div class="text-sm mt-2 text-mute">Опыт будет начислен после проверки.</div>
             </div>`;
-    } else if (data.status === 'needs_revision' && isCustom) {
-        // 🔧 NEW (III.C): возврат на доработку — показываем комментарий преподавателя и форму
-        const rev = data.revision || {};
-        const criterion = rev.criterion || '';
-        const comment = rev.comment || data.revision_comment || '';
-        const prevAnswer = data.answer_text || '';
-        const prevExplanation = data.explanation || '';
-
-        actionHtml = `
-            <div class="revision-panel mb-4">
-                <div class="revision-panel-head">
-                    <div class="revision-status" style="color: #b45309;">
-                        <i class="fas fa-redo"></i> На доработке
-                    </div>
-                </div>
-                ${criterion ? `<div class="text-sm text-ink"><b>Критерий:</b> ${escapeHtml(criterion)}</div>` : ''}
-                ${comment ? `<div class="text-sm text-ink"><b>Комментарий преподавателя:</b> ${escapeHtml(comment)}</div>` : ''}
-                <div class="p-3 rounded-xl" style="background:var(--surface-1); border:1px solid var(--line);">
-                    <div class="text-xs uppercase font-bold text-mute mb-1">Ваш предыдущий ответ</div>
-                    <div class="font-bold text-ink" style="overflow-wrap: anywhere;">${escapeHtml(prevAnswer || '—')}</div>
-                    ${prevExplanation ? `
-                        <div class="text-xs uppercase font-bold text-mute mt-2 mb-1">Предыдущее пояснение</div>
-                        <div class="text-ink whitespace-pre-wrap" style="font-size: 13px; overflow-wrap: anywhere;">${escapeHtml(prevExplanation)}</div>
-                    ` : ''}
-                </div>
-            </div>
-            <div class="mb-4 p-3 rounded-xl text-sm"
-                 style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
-                <i class="fas fa-info-circle"></i>
-                <b>Исправьте только то, что попросил преподаватель.</b>
-                Опишите ход решения в поле ниже или прикрепите фото.
-            </div>
-            <div class="form-group">
-                <label class="form-label">Ваш ответ:</label>
-                <input type="text" id="customAnswerInput" class="form-input" placeholder="Ваш ответ"
-                       value="${escapeHtml(prevAnswer)}" />
-            </div>
-            <div class="form-group">
-                <label class="form-label">Пояснение решения (текст):</label>
-                <textarea id="customExplanationInput" class="form-textarea" rows="4"
-                          placeholder="Опишите, как вы решали задачу">${escapeHtml(prevExplanation)}</textarea>
-            </div>
-            <div class="form-group">
-                <label class="form-label">Фото решения:</label>
-                <input type="file" id="taskPhotoInput" accept="image/*" multiple
-                       class="form-input" style="padding: 8px 12px; font-size: 13px;" />
-            </div>
-            <button onclick="submitCustomTask()" class="btn btn-primary btn-lg btn-block">
-                <i class="fas fa-paper-plane"></i> Отправить доработку
-            </button>
-            <div id="customAnswerResult" class="mt-4"></div>`;
-    } else if (isCustom) {
-        const failedNote = data.status === 'failed'
-            ? `<div class="mb-4 p-3 rounded-xl text-sm"
-                    style="background:var(--coral-50); border:1px solid var(--coral-200); color:var(--coral-500);">
-                   <i class="fas fa-times-circle mr-1"></i>
-                   Преподаватель не зачёл предыдущую попытку. Попробуйте ещё раз.
-               </div>` : '';
-        const prevAnswer = data.answer_text || '';
-        const prevExplanation = data.explanation || '';
-        // 🔧 FIX (П.11): единое правило — пояснение/фото обязательны при сдаче, подсказка НАД полем ответа
-        actionHtml = `
-            ${failedNote}
-            <div class="mb-4 p-3 rounded-xl text-sm"
-                 style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
-                <i class="fas fa-info-circle"></i>
-                <b>Пояснение или фото обязательны при сдаче.</b>
-                Опишите ход решения в поле ниже или прикрепите фото — без этого работа не отправится.
-            </div>
-            <div class="form-group">
-                <label class="form-label">Введите ответ:</label>
-                <input type="text" id="customAnswerInput" class="form-input" placeholder="Ваш ответ" value="${escapeHtml(prevAnswer)}" />
-            </div>
-            <div class="form-group">
-                <label class="form-label">Пояснение решения (текст):</label>
-                <textarea id="customExplanationInput" class="form-textarea" rows="4" placeholder="Опишите, как вы решали задачу">${escapeHtml(prevExplanation)}</textarea>
-            </div>
-            <div class="form-group">
-                <label class="form-label">Фото решения:</label>
-                <input type="file" id="taskPhotoInput" accept="image/*" multiple
-                       class="form-input" style="padding: 8px 12px; font-size: 13px;" />
-            </div>
-            <button onclick="submitCustomTask()" class="btn btn-primary btn-lg btn-block">
-                <i class="fas fa-paper-plane"></i> Отправить на проверку
-            </button>
-            <div id="customAnswerResult" class="mt-4"></div>`;
     } else {
         actionHtml = `
             <button onclick="completeActivity()" class="btn btn-primary btn-lg btn-block">
@@ -2056,7 +2164,11 @@ async function loadActivity() {
         </div>`;
 
     if (data.type === 'quiz' && data.time_limit) startQuizTimer(data.time_limit);
-    if (isCustom) loadTaskPhotos();
+
+    if (isCustom) {
+        loadTaskPhotos();
+        startEditCountdown();
+    }
 
     // 🔧 FIX (П.13): восстановление черновика и подписка на изменения для теста/квиза
     if (isTest) {
@@ -2089,6 +2201,12 @@ async function loadActivity() {
                 });
             }
         });
+        // 🔧 NEW (5.2): делегирование на контейнер вопросов
+        const testQuestionsEl = document.getElementById('testQuestions');
+        if (testQuestionsEl) {
+            testQuestionsEl.addEventListener('input', saveTestDraft);
+            testQuestionsEl.addEventListener('change', saveTestDraft);
+        }
     }
 }
 
@@ -2242,9 +2360,8 @@ function startPractice() {
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button onclick="document.getElementById('practiceModal').remove(); navigate('materials');"
-                            class="btn btn-secondary">
-                        <i class="fas fa-book-open"></i> Открыть лекцию
+                    <button onclick="openRelatedLecturePDF()" class="btn btn-secondary">
+                        <i class="fas fa-book-open"></i> Открыть лекцию (PDF)
                     </button>
                     <button onclick="document.getElementById('practiceModal').remove()"
                             class="btn btn-primary">
@@ -2254,6 +2371,25 @@ function startPractice() {
             </div>
         </div>`;
     document.body.appendChild(modal);
+}
+
+// 🔧 NEW (5.7): открыть связанную лекцию в PDF (для практики)
+async function openRelatedLecturePDF() {
+    document.getElementById('practiceModal')?.remove();
+    if (!_currentActivityData) return;
+    const title = _currentActivityData.title || '';
+    const meta = state.userMeta || {};
+    const res = await api(`/api/lectures?course=${meta.course}&semester=${meta.semester}`);
+    if (!res.ok || !res.data.length) { navigate('materials'); return; }
+    const lectures = res.data.slice().sort(naturalSort);
+    const norm = s => String(s || '').toLowerCase().replace(/^тест:\s*/, '').replace(/^\d+\.\s*/, '').trim();
+    let match = lectures.find(l => norm(l.title) === norm(title));
+    if (!match) {
+        const m = String(title).match(/^\s*(\d+)/);
+        if (m) match = lectures.find(l => String(l.title).trim().startsWith(m[1] + '.'));
+    }
+    if (!match) match = lectures[0];
+    await openLecture(match.id);
 }
 
 async function submitTestAnswers(auto = false) {
@@ -2382,7 +2518,8 @@ async function submitTestAnswers(auto = false) {
     }
 }
 
-async function submitCustomTask() {
+// 🔧 NEW (III.C): единая функция отправки/обновления custom-задачи
+async function submitCustomTask(isUpdate = false) {
     const input = document.getElementById('customAnswerInput');
     const answer = input ? input.value.trim() : '';
     if (!answer) { alert('Введите ответ'); return; }
@@ -2392,7 +2529,6 @@ async function submitCustomTask() {
 
     const photoInput = document.getElementById('taskPhotoInput');
     const hasNewPhotos = photoInput && photoInput.files && photoInput.files.length;
-
     const existingPhotosCount = document.querySelectorAll('#photosList img').length;
 
     if (!explanation && !hasNewPhotos && !existingPhotosCount) {
@@ -2410,7 +2546,6 @@ async function submitCustomTask() {
     });
 
     const resultDiv = document.getElementById('customAnswerResult');
-    const actionDiv = document.getElementById('activityAction');
 
     if (!res.ok) {
         if (resultDiv) {
@@ -2423,39 +2558,7 @@ async function submitCustomTask() {
         return;
     }
 
-    // 🔧 FIX (П.12): убираем подсказку «прикрепите фото» после отправки
-    document.querySelector('.photo-hint')?.remove();
-    loadTaskPhotos();
-
-    // 🔧 FIX (П.12): подтверждение с текстом ответа/пояснения и временем сдачи
-    const hasExplanation = explanation.length > 0;
-    const hasPhotos = existingPhotosCount > 0 || hasNewPhotos;
-    const photoNote = hasExplanation
-        ? 'Фото не требуется.'
-        : (hasPhotos ? 'Фото сохранено.' : '');
-    const nowStr = formatDate(new Date().toISOString());
-
-    if (actionDiv) {
-        actionDiv.innerHTML = `
-            <div class="p-5 rounded-2xl"
-                 style="background:var(--peach-50); border:1px solid var(--peach-200); color:var(--peach-700);">
-                <div class="text-center text-3xl mb-2"><i class="fas fa-clock"></i></div>
-                <div class="font-bold text-lg mb-2 text-center">Работа отправлена на проверку</div>
-                <div class="text-sm text-center mb-3">
-                    Пояснение сохранено. ${photoNote} После проверки здесь появится результат.
-                </div>
-                <div class="p-3 rounded-xl mb-2" style="background:var(--surface-1); border:1px solid var(--line);">
-                    <div class="text-xs uppercase font-bold text-mute mb-1">Ваш ответ</div>
-                    <div class="font-bold text-ink" style="overflow-wrap: anywhere;">${escapeHtml(answer)}</div>
-                </div>
-                ${hasExplanation ? `
-                    <div class="p-3 rounded-xl mb-2" style="background:var(--surface-1); border:1px solid var(--line);">
-                        <div class="text-xs uppercase font-bold text-mute mb-1">Пояснение</div>
-                        <div class="text-ink whitespace-pre-wrap" style="font-size: 13px; overflow-wrap: anywhere;">${escapeHtml(explanation)}</div>
-                    </div>` : ''}
-                <div class="text-xs text-mute text-center mt-2">Отправлено: ${escapeHtml(nowStr)}</div>
-            </div>`;
-    }
+    await loadActivity();
 }
 
 async function uploadTaskPhotosFromInput(input) {
@@ -2528,6 +2631,51 @@ async function loadTaskPhotos() {
              class="photo-thumb"
              onclick="openPhotoModal(this.src)" />
     `).join('');
+}
+
+// ============ СЦЕНАРИЙ ПО QR (5.8) ============
+function getScenarioIdFromLocation() {
+    const m = window.location.pathname.match(/^\/scenario\/(\d+)/);
+    if (m) return Number(m[1]);
+    const sp = new URLSearchParams(window.location.search).get('scenario');
+    return sp ? Number(sp) : null;
+}
+
+async function openScenarioById(id) {
+    if (!id) return;
+    const res = await api(`/api/scenario/${id}`);
+    if (!res.ok || !res.data.scenario) {
+        alert(res.data?.message || 'Сценарий не найден');
+        return;
+    }
+    const sc = res.data.scenario;
+    document.getElementById('scenarioPublicModal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'scenarioPublicModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) document.getElementById('scenarioPublicModal').remove()">
+            <div class="modal" style="max-width:560px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:var(--lav-100); color:var(--lav-500);">
+                            <i class="fas fa-calendar-check"></i>
+                        </div>
+                        <div>
+                            <h2 style="margin:0;">Занятие ${escapeHtml(formatLessonDate(sc.date))}</h2>
+                            <div class="text-xs text-mute">Группа ${escapeHtml(String(sc.group_label||'').replace('-', '.'))}</div>
+                        </div>
+                    </div>
+                    <button class="btn-icon" onclick="document.getElementById('scenarioPublicModal').remove()"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="modal-body space-y-3">
+                    ${sc.lecture ? `<div class="prep-step"><div class="prep-step-icon"><i class="fas fa-book"></i></div><div class="prep-step-main"><div class="prep-step-title">${escapeHtml(sc.lecture.title)}</div></div><button class="prep-step-action" onclick="document.getElementById('scenarioPublicModal').remove(); ${state.isAuthenticated ? `openLecture(${sc.lecture.id})` : `navigate('login')`}">Открыть <i class="fas fa-arrow-right"></i></button></div>` : ''}
+                    ${sc.test ? `<div class="prep-step"><div class="prep-step-icon"><i class="fas fa-square-check"></i></div><div class="prep-step-main"><div class="prep-step-title">${escapeHtml(sc.test.title)}</div></div><button class="prep-step-action" onclick="document.getElementById('scenarioPublicModal').remove(); ${state.isAuthenticated ? `openActivityCard(${sc.test.id})` : `navigate('login')`}">Пройти <i class="fas fa-arrow-right"></i></button></div>` : ''}
+                    ${sc.task ? `<div class="prep-step"><div class="prep-step-icon"><i class="fas fa-pen-fancy"></i></div><div class="prep-step-main"><div class="prep-step-title">${escapeHtml(sc.task.title)}</div></div><button class="prep-step-action" onclick="document.getElementById('scenarioPublicModal').remove(); ${state.isAuthenticated ? `openActivityCard(${sc.task.id})` : `navigate('login')`}">Открыть <i class="fas fa-arrow-right"></i></button></div>` : ''}
+                </div>
+                <div class="modal-footer"><button class="btn btn-secondary" onclick="document.getElementById('scenarioPublicModal').remove()">Закрыть</button></div>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
 }
 
 // ============ РЕЙТИНГ ============
@@ -4173,6 +4321,10 @@ async function initApp() {
         { page: state.currentPage, activityId: state.activityId },
         ''
     );
+
+    // 🔧 NEW (5.8): открыть сценарий по QR/ссылке
+    const sid = getScenarioIdFromLocation();
+    if (sid) openScenarioById(sid);
 }
 
 if (document.readyState === 'loading') {

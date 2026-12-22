@@ -99,7 +99,6 @@ async function initDb() {
         args: []
     });
 
-    // 🔧 completions: добавлены поля для проверки работ (П.12, III.C)
     await db.execute({
         sql: `
             CREATE TABLE IF NOT EXISTS completions (
@@ -112,13 +111,14 @@ async function initDb() {
                 explanation TEXT,
                 revision_criterion TEXT,
                 revision_comment TEXT,
+                first_submitted_at DATETIME,
+                updated_at DATETIME,
                 PRIMARY KEY (student_id, activity_id)
             )
         `,
         args: []
     });
 
-    // 🔧 III.B: попытки ответов на вопросы (для разбора ошибок)
     await db.execute({
         sql: `
             CREATE TABLE IF NOT EXISTS question_attempts (
@@ -136,7 +136,6 @@ async function initDb() {
         args: []
     });
 
-    // 🔧 III.A: сценарии занятия для группы
     await db.execute({
         sql: `
             CREATE TABLE IF NOT EXISTS scenarios (
@@ -153,7 +152,6 @@ async function initDb() {
         args: []
     });
 
-    // 🔧 Журнал: даты занятий и записи баллов
     await db.execute({
         sql: `
             CREATE TABLE IF NOT EXISTS journal_lessons (
@@ -177,6 +175,38 @@ async function initDb() {
                 comment TEXT,
                 lesson_date TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        `,
+        args: []
+    });
+
+    // 🔧 Заметки к лекциям (серверное хранение)
+    await db.execute({
+        sql: `
+            CREATE TABLE IF NOT EXISTS lecture_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                role TEXT NOT NULL DEFAULT 'student',
+                lecture_id INTEGER NOT NULL,
+                page INTEGER,
+                kind TEXT DEFAULT 'note',
+                text TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME
+            )
+        `,
+        args: []
+    });
+
+    // 🔧 План подготовки к следующей паре (задаёт преподаватель)
+    await db.execute({
+        sql: `
+            CREATE TABLE IF NOT EXISTS prep_plans (
+                group_label TEXT PRIMARY KEY,
+                title TEXT,
+                date TEXT,
+                steps_json TEXT,
+                updated_at DATETIME
             )
         `,
         args: []
@@ -251,7 +281,6 @@ async function initDb() {
         });
     }
 
-    // 🔧 миграции новых колонок completions (для существующих БД)
     if (!compCols.some(c => String(c.name).toLowerCase() === 'answer_text')) {
         await db.execute({ sql: 'ALTER TABLE completions ADD COLUMN answer_text TEXT', args: [] });
     }
@@ -264,6 +293,24 @@ async function initDb() {
     if (!compCols.some(c => String(c.name).toLowerCase() === 'revision_comment')) {
         await db.execute({ sql: 'ALTER TABLE completions ADD COLUMN revision_comment TEXT', args: [] });
     }
+    if (!compCols.some(c => String(c.name).toLowerCase() === 'first_submitted_at')) {
+        await db.execute({ sql: 'ALTER TABLE completions ADD COLUMN first_submitted_at DATETIME', args: [] });
+    }
+    if (!compCols.some(c => String(c.name).toLowerCase() === 'updated_at')) {
+        await db.execute({ sql: 'ALTER TABLE completions ADD COLUMN updated_at DATETIME', args: [] });
+    }
+
+    // Бэкфилл first_submitted_at для старых записей
+    try {
+        await db.execute({
+            sql: `
+                UPDATE completions
+                SET first_submitted_at = COALESCE(first_submitted_at, completed_at, CURRENT_TIMESTAMP)
+                WHERE first_submitted_at IS NULL
+            `,
+            args: []
+        });
+    } catch (e) {}
 
     const { rows: qCols } = await db.execute({
         sql: 'PRAGMA table_info(activity_questions)',
@@ -284,7 +331,6 @@ async function initDb() {
         });
     }
 
-    // 🔧 journal_entries: lesson_date (для существующих БД)
     const { rows: jeCols } = await db.execute({
         sql: 'PRAGMA table_info(journal_entries)',
         args: []
@@ -315,7 +361,6 @@ async function initDb() {
         args: []
     });
 
-    // 🔧 Индексы для новых таблиц
     await db.execute({
         sql: 'CREATE INDEX IF NOT EXISTS idx_qa_activity ON question_attempts(activity_id)',
         args: []
@@ -338,6 +383,11 @@ async function initDb() {
 
     await db.execute({
         sql: 'CREATE INDEX IF NOT EXISTS idx_journal_entries_lesson ON journal_entries(lesson_date)',
+        args: []
+    });
+
+    await db.execute({
+        sql: 'CREATE INDEX IF NOT EXISTS idx_lecture_notes_user ON lecture_notes(user_id, role, lecture_id)',
         args: []
     });
 }

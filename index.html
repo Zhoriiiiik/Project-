@@ -184,8 +184,8 @@
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
-    <!-- Main styles -->
-    <link rel="stylesheet" href="styles.css">
+    <!-- Main styles (абсолютный путь — чтобы /scenario/:id не ломал относительные ссылки) -->
+    <link rel="stylesheet" href="/styles.css">
 </head>
 <body class="bg-sand-50 text-ink antialiased font-sans">
 
@@ -209,9 +209,9 @@
     <!-- PDF.js для красивого отображения лекций -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
-    <!-- App: ядро + студент + журнал + навигация -->
-    <script src="app.js"></script>
+    <!-- App: ядро + студент + журнал + навигация (абсолютные пути — см. выше) -->
+    <script src="/app.js"></script>
     <!-- Teacher: материалы, модалки, проверка работ, запуск -->
-    <script src="teacher.js"></script>
+    <script src="/teacher.js"></script>
 </body>
 </html>

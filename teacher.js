@@ -31,6 +31,9 @@ function renderTeacherMaterials() {
                     <p>Лекции и активности по группам</p>
                 </div>
                 <div class="flex items-center gap-2 flex-wrap">
+                    <button onclick="openPrepPlanModal()" class="btn btn-secondary">
+                        <i class="fas fa-list-check"></i> План к паре
+                    </button>
                     <button onclick="openScenarioModal()" class="btn btn-secondary">
                         <i class="fas fa-calendar-check"></i> Сценарий занятия
                     </button>
@@ -1050,13 +1053,20 @@ async function loadActivityViewSolutions(activityId) {
                         onclick="openPhotoModal(this.src)" />`
                 : '');
 
+        // 🔧 Время первого отправления и время изменения
+        const firstStr = s.first_submitted_at || s.completed_at || s.created_at || '';
+        const updatedStr = (s.updated_at && s.first_submitted_at && s.updated_at !== s.first_submitted_at)
+            ? `<div class="text-xs text-mute mb-1">Изменено: ${escapeHtml(formatDate(s.updated_at))}</div>`
+            : '';
+
         return `
             <div class="p-3 rounded-xl mb-2" style="background:var(--cream-50); border:1px solid var(--line);">
                 <div class="flex items-center justify-between gap-2 flex-wrap mb-1">
                     <div class="font-bold text-ink text-sm">${escapeHtml(s.username || s.student_name || 'Студент')}</div>
                     ${verdict}
                 </div>
-                <div class="text-xs text-mute mb-1">${escapeHtml(formatDate(s.completed_at || s.created_at || ''))}</div>
+                <div class="text-xs text-mute mb-1">Отправлено: ${escapeHtml(formatDate(firstStr))}</div>
+                ${updatedStr}
                 ${s.answer_text ? `<div class="text-sm text-ink mb-1"><b>Ответ:</b> ${escapeHtml(s.answer_text)}</div>` : ''}
                 ${s.explanation ? `<div class="text-xs text-mute mb-1">${escapeHtml(s.explanation)}</div>` : ''}
                 ${photosHtml ? `<div class="flex gap-2 flex-wrap">${photosHtml}</div>` : ''}
@@ -1913,8 +1923,8 @@ function renderSubmissionsList() {
         const aPending = (ca !== 1 && ca !== 2 && ca !== 3) ? 0 : 1;
         const bPending = (cb !== 1 && cb !== 2 && cb !== 3) ? 0 : 1;
         if (aPending !== bPending) return aPending - bPending;
-        const da = String(a.completed_at || a.created_at || '');
-        const db = String(b.completed_at || b.created_at || '');
+        const da = String(a.updated_at || a.first_submitted_at || a.completed_at || a.created_at || '');
+        const db = String(b.updated_at || b.first_submitted_at || b.completed_at || b.created_at || '');
         return db.localeCompare(da);
     });
 
@@ -1964,7 +1974,12 @@ function renderSubmissionsList() {
                         title="Открыть фото" />`
                 : '');
 
-        const dateStr = s.completed_at || s.created_at || '';
+        // 🔧 Время первого отправления и время изменения
+        const firstStr = s.first_submitted_at || s.completed_at || s.created_at || '';
+        const updatedStr = (s.updated_at && s.first_submitted_at && s.updated_at !== s.first_submitted_at)
+            ? `<div class="text-xs text-mute truncate">Изменено: ${escapeHtml(formatDate(s.updated_at))}</div>`
+            : '';
+
         const verdictHtml = buildSubmissionVerdictHtml(checked, earnedXP);
 
         // П.04: номер группы рядом с именем
@@ -1993,7 +2008,8 @@ function renderSubmissionsList() {
                             ${groupBadge}
                         </div>
                         <div class="text-xs text-mute truncate">${escapeHtml(s.title || 'Задача')}</div>
-                        <div class="text-xs text-mute truncate">${escapeHtml(formatDate(dateStr))}</div>
+                        <div class="text-xs text-mute truncate">Отправлено: ${escapeHtml(formatDate(firstStr))}</div>
+                        ${updatedStr}
                     </div>
                     <div class="flex items-center gap-2 shrink-0 flex-wrap">
                         <button type="button"
@@ -2479,6 +2495,7 @@ async function publishScenario() {
         return;
     }
 
+    // 🔧 Сервер теперь возвращает /scenario/:id — используем его для QR
     const shareUrl = res.data?.url || `${window.location.origin}/?scenario=${encodeURIComponent(group)}&date=${encodeURIComponent(date)}`;
     _scenarioPublishedUrl = shareUrl;
 
@@ -2722,6 +2739,197 @@ async function loadQuestionAnalytics(activityId) {
             Учитываются ${_analyticsAttemptsMode === 'first' ? 'первые' : 'повторные'} попытки студентов.
             Для справедливого сравнения смотрите оба режима.
         </div>`;
+}
+
+// ============ ПЛАН ПОДГОТОВКИ К СЛЕДУЮЩЕЙ ПАРЕ (задаёт преподаватель) ============
+let _prepPlanDraft = null;
+
+async function openPrepPlanModal() {
+    if (!_allLectures.length && !_allActivities.length) {
+        await loadTeacherMaterials();
+    }
+    const group = state.teacherGroupFilter || '3-1';
+    const res = await api(`/api/teacher/prep-plan/${group}`);
+    const plan = res.ok ? res.data.plan : null;
+
+    _prepPlanDraft = {
+        group,
+        title: plan?.title || 'Подготовка к следующей паре',
+        date: plan?.date || '',
+        steps: Array.isArray(plan?.steps) ? plan.steps.map(s => ({ ...s })) : []
+    };
+    if (!_prepPlanDraft.steps.length) {
+        _prepPlanDraft.steps = [{ type: 'lecture', lecture_id: null, activity_id: null, title: '', time: '', action: 'Открыть страницу' }];
+    }
+
+    document.getElementById('prepPlanModal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'prepPlanModal';
+    modal.innerHTML = `
+        <div class="modal-backdrop" onclick="if(event.target===this) document.getElementById('prepPlanModal').remove()">
+            <div class="modal" style="max-width: 640px;">
+                <div class="modal-header">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:var(--lav-100); color:var(--lav-500);">
+                            <i class="fas fa-list-check"></i>
+                        </div>
+                        <div>
+                            <h2 style="margin:0;">План к следующей паре</h2>
+                            <div class="text-xs text-mute">Группа ${escapeHtml(group.replace('-', '.'))}</div>
+                        </div>
+                    </div>
+                    <button class="btn-icon" onclick="document.getElementById('prepPlanModal').remove()"><i class="fas fa-times"></i></button>
+                </div>
+                <div class="modal-body space-y-4">
+                    <div class="form-group mb-0">
+                        <label class="form-label">Заголовок плана</label>
+                        <input type="text" id="ppTitle" class="form-input" value="${escapeHtml(_prepPlanDraft.title)}" />
+                    </div>
+                    <div class="form-group mb-0">
+                        <label class="form-label">Дата занятия (для подписи)</label>
+                        <input type="date" id="ppDate" class="form-input" value="${escapeHtml(_prepPlanDraft.date || '')}" />
+                    </div>
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <label class="form-label" style="margin:0;">Шаги (до 3)</label>
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="addPrepStep()" ${_prepPlanDraft.steps.length >= 3 ? 'disabled' : ''}>
+                                <i class="fas fa-plus"></i> Добавить шаг
+                            </button>
+                        </div>
+                        <div id="ppSteps"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" onclick="document.getElementById('prepPlanModal').remove()">Отмена</button>
+                    <button class="btn btn-primary" onclick="savePrepPlan()"><i class="fas fa-save"></i> Сохранить</button>
+                </div>
+            </div>
+        </div>`;
+    document.body.appendChild(modal);
+    renderPrepPlanSteps();
+}
+
+function renderPrepPlanSteps() {
+    const box = document.getElementById('ppSteps');
+    if (!box || !_prepPlanDraft) return;
+    const group = _prepPlanDraft.group;
+    const [course, semester] = group.split('-').map(Number);
+    const lecs = _allLectures.filter(l => Number(l.course) === course && Number(l.semester) === semester);
+    const acts = _allActivities.filter(a => Number(a.course) === course && Number(a.semester) === semester);
+
+    box.innerHTML = _prepPlanDraft.steps.map((st, i) => {
+        const isLec = st.type === 'lecture';
+        const isAct = st.type === 'activity';
+        const optionsHtml = isLec
+            ? `<option value="">— выберите лекцию —</option>` + lecs.map(l => `<option value="${l.id}" ${Number(st.lecture_id) === Number(l.id) ? 'selected' : ''}>${escapeHtml(l.title)}</option>`).join('')
+            : isAct
+                ? `<option value="">— выберите активность —</option>` + acts.map(a => `<option value="${a.id}" ${Number(st.activity_id) === Number(a.id) ? 'selected' : ''}>${escapeHtml(a.title)}</option>`).join('')
+                : '';
+        return `
+            <div class="prep-step-edit">
+                <div class="flex items-center justify-between">
+                    <div class="font-bold text-sm text-ink">Шаг ${i + 1}</div>
+                    <button type="button" class="btn-icon" onclick="removePrepStep(${i})" title="Удалить шаг"><i class="fas fa-trash"></i></button>
+                </div>
+                <div class="prep-step-edit-row">
+                    <div>
+                        <label class="form-label">Тип</label>
+                        <select class="form-select" onchange="updatePrepStep(${i}, 'type', this.value)">
+                            <option value="lecture" ${isLec ? 'selected' : ''}>Лекция</option>
+                            <option value="activity" ${isAct ? 'selected' : ''}>Активность</option>
+                            <option value="custom" ${st.type === 'custom' ? 'selected' : ''}>Свой текст</option>
+                            <option value="note" ${st.type === 'note' ? 'selected' : ''}>Заметка</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label">Действие (подпись)</label>
+                        <input type="text" class="form-input" value="${escapeHtml(st.action || '')}" oninput="updatePrepStep(${i}, 'action', this.value)" />
+                    </div>
+                </div>
+                ${(isLec || isAct) ? `
+                    <div>
+                        <label class="form-label">${isLec ? 'Лекция' : 'Активность'}</label>
+                        <select class="form-select" onchange="updatePrepStepItem(${i}, this.value)">${optionsHtml}</select>
+                    </div>` : ''}
+                <div>
+                    <label class="form-label">Название шага</label>
+                    <input type="text" class="form-input" value="${escapeHtml(st.title || '')}" oninput="updatePrepStep(${i}, 'title', this.value)" />
+                </div>
+                <div>
+                    <label class="form-label">Время</label>
+                    <input type="text" class="form-input" placeholder="5 мин" value="${escapeHtml(st.time || '')}" oninput="updatePrepStep(${i}, 'time', this.value)" />
+                </div>
+            </div>`;
+    }).join('');
+}
+
+function updatePrepStep(idx, field, value) {
+    if (!_prepPlanDraft || !_prepPlanDraft.steps[idx]) return;
+    const st = _prepPlanDraft.steps[idx];
+    st[field] = value;
+    if (field === 'type') {
+        st.lecture_id = null;
+        st.activity_id = null;
+        if (value === 'lecture') st.action = 'Открыть страницу';
+        else if (value === 'activity') st.action = 'Продолжить';
+        else if (value === 'note') st.action = 'Добавить заметку';
+        renderPrepPlanSteps();
+    }
+}
+
+function updatePrepStepItem(idx, value) {
+    if (!_prepPlanDraft || !_prepPlanDraft.steps[idx]) return;
+    const st = _prepPlanDraft.steps[idx];
+    if (st.type === 'lecture') {
+        st.lecture_id = value ? Number(value) : null;
+        const lec = _allLectures.find(l => Number(l.id) === Number(value));
+        if (lec) st.title = lec.title;
+    } else if (st.type === 'activity') {
+        st.activity_id = value ? Number(value) : null;
+        const act = _allActivities.find(a => Number(a.id) === Number(value));
+        if (act) st.title = act.title;
+    }
+    renderPrepPlanSteps();
+}
+
+function addPrepStep() {
+    if (!_prepPlanDraft || _prepPlanDraft.steps.length >= 3) return;
+    _prepPlanDraft.steps.push({ type: 'lecture', lecture_id: null, activity_id: null, title: '', time: '', action: 'Открыть страницу' });
+    renderPrepPlanSteps();
+}
+
+function removePrepStep(idx) {
+    if (!_prepPlanDraft) return;
+    _prepPlanDraft.steps.splice(idx, 1);
+    if (!_prepPlanDraft.steps.length) {
+        _prepPlanDraft.steps.push({ type: 'lecture', lecture_id: null, activity_id: null, title: '', time: '', action: 'Открыть страницу' });
+    }
+    renderPrepPlanSteps();
+}
+
+async function savePrepPlan() {
+    if (!_prepPlanDraft) return;
+    const title = document.getElementById('ppTitle')?.value.trim() || _prepPlanDraft.title;
+    const date = document.getElementById('ppDate')?.value || '';
+    const steps = _prepPlanDraft.steps.map(st => ({
+        type: st.type || 'custom',
+        lecture_id: st.lecture_id || null,
+        activity_id: st.activity_id || null,
+        title: st.title || '',
+        time: st.time || '',
+        action: st.action || 'Открыть'
+    })).filter(st => st.title || st.lecture_id || st.activity_id);
+
+    const res = await api('/api/teacher/prep-plan', {
+        method: 'POST',
+        body: JSON.stringify({ group: _prepPlanDraft.group, title, date, steps })
+    });
+    if (!res.ok) {
+        alert(res.data?.message || 'Не удалось сохранить план');
+        return;
+    }
+    document.getElementById('prepPlanModal')?.remove();
+    alert('План сохранён');
 }
 
 // ============ ЗАПУСК ПРИЛОЖЕНИЯ ============
