@@ -1148,24 +1148,49 @@ async function loadActivityViewSolutions(activityId) {
     }).join('');
 }
 
+// 🔧 SPEEDUP: оптимистичное переключение видимости (мгновенный UI + откат при ошибке)
 async function toggleLectureVisibility(id, newVal) {
+    const l = _allLectures.find(x => Number(x.id) === Number(id));
+    const oldVal = l ? l.is_visible : null;
+    if (l) {
+        l.is_visible = newVal ? 1 : 0;
+        renderTeacherMaterialsContent();
+    }
     const { ok } = await api(`/api/teacher/lectures/${id}/visibility`, {
         method: 'PATCH',
         body: JSON.stringify({ is_visible: newVal })
     });
-    if (ok) loadTeacherMaterials();
-    else alert('Не удалось изменить видимость');
+    if (!ok) {
+        if (l && oldVal !== null) {
+            l.is_visible = oldVal;
+            renderTeacherMaterialsContent();
+        }
+        alert('Не удалось изменить видимость');
+    }
 }
 
+// 🔧 SPEEDUP: оптимистичное переключение видимости активности
 async function toggleActivityVisibility(id, newVal) {
+    const a = _allActivities.find(x => Number(x.id) === Number(id));
+    const oldVal = a ? a.is_visible : null;
+    if (a) {
+        a.is_visible = newVal ? 1 : 0;
+        renderTeacherMaterialsContent();
+    }
     const { ok } = await api(`/api/teacher/activities/${id}/visibility`, {
         method: 'PATCH',
         body: JSON.stringify({ is_visible: newVal })
     });
-    if (ok) loadTeacherMaterials();
-    else alert('Не удалось изменить видимость');
+    if (!ok) {
+        if (a && oldVal !== null) {
+            a.is_visible = oldVal;
+            renderTeacherMaterialsContent();
+        }
+        alert('Не удалось изменить видимость');
+    }
 }
 
+// 🔧 SPEEDUP: удаление без лишней перезагрузки
 async function deleteLecture(id) {
     if (!confirm('Удалить лекцию навсегда?')) return;
 
@@ -1178,24 +1203,21 @@ async function deleteLecture(id) {
 
     _allLectures = _allLectures.filter(l => Number(l.id) !== Number(id));
     renderTeacherMaterialsContent();
-    loadTeacherMaterials();
 }
 
+// 🔧 SPEEDUP: удаление без лишней перезагрузки
 async function deleteActivity(id) {
     if (!confirm('Удалить активность навсегда? Студенты её больше не увидят, опыт сохранится.')) return;
-
-    _allActivities = _allActivities.filter(a => Number(a.id) !== Number(id));
-    renderTeacherMaterialsContent();
 
     const res = await api(`/api/teacher/activities/${id}`, { method: 'DELETE' });
 
     if (!res.ok) {
         alert(res.data?.message || 'Не удалось удалить активность');
-        loadTeacherMaterials();
         return;
     }
 
-    loadTeacherMaterials();
+    _allActivities = _allActivities.filter(a => Number(a.id) !== Number(id));
+    renderTeacherMaterialsContent();
 }
 
 // ============ МОДАЛКИ РЕДАКТИРОВАНИЯ ============
@@ -2867,7 +2889,7 @@ function copyScenarioLink(id) {
     }
 }
 
-// 🔧 NEW: удаляем из inline + модалки одновременно
+// 🔧 SPEEDUP: удаляем локально, без лишней перезагрузки списка сценариев
 async function deleteScenario(id) {
     if (!confirm('Удалить сценарий? Студенты больше не смогут его открыть по QR.')) return;
     const res = await api(`/api/teacher/scenarios/${id}`, { method: 'DELETE' });
@@ -2875,10 +2897,11 @@ async function deleteScenario(id) {
         alert(res.data?.message || 'Не удалось удалить');
         return;
     }
-    const group = state.teacherGroupFilter || '3-1';
-    await loadTeacherScenarios(group);
+    // 🔧 обновляем локальный массив
+    _teacherScenarios = _teacherScenarios.filter(s => Number(s.id) !== Number(id));
+    // если открыта модалка со списком — перерисовываем её содержимое
     if (document.getElementById('scenariosListContent')) {
-        await loadScenariosList(group);
+        await loadScenariosList(state.teacherGroupFilter || '3-1');
     }
     if (document.getElementById('teacherMaterialsContent')) {
         renderTeacherMaterialsContent();

@@ -82,11 +82,11 @@ function guessMimeType(fileName) {
     return map[ext] || 'application/octet-stream';
 }
 
-function saveBase64ToDir(dir, originalName, base64Data) {
+async function saveBase64ToDir(dir, originalName, base64Data) {
     const safeName = sanitizeFileName(originalName || 'file');
     const targetPath = path.join(dir, safeName);
     const buffer = Buffer.from(String(base64Data), 'base64');
-    fs.writeFileSync(targetPath, buffer);
+    await fs.promises.writeFile(targetPath, buffer);
     return safeName;
 }
 
@@ -1978,8 +1978,8 @@ app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Название обязательно' });
     }
 
-    if (fileData) {
-        fileName = saveBase64ToDir(LECTURES_DIR, fileName || 'lecture', fileData);
+   if (fileData) {
+        fileName = await saveBase64ToDir(LECTURES_DIR, fileName || 'lecture', fileData);
     }
 
     if ((!content || !String(content).trim()) && !fileName) {
@@ -2020,9 +2020,9 @@ app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
 
         parsed.push([c, s]);
     }
-
-    await db.batch(
-        parsed.map(([c, s]) => ({
+  // 🔧 Оптимизация: параллельно, возвращаем созданные объекты клиенту
+    const createdLectures = await Promise.all(parsed.map(async ([c, s]) => {
+        const result = await db.execute({
             sql: `
                 INSERT INTO lectures
                     (course, semester, title, content, file_name, file_type, is_visible)
@@ -2036,10 +2036,23 @@ app.post('/api/teacher/lectures', requireTeacher, async (req, res) => {
                 fileName || null,
                 fileName ? guessMimeType(fileName) : null
             ]
-        }))
-    );
+        });
+        const id = Number(result.lastInsertRowid);
+        return {
+            id,
+            course: c,
+            semester: s,
+            title: String(title).trim(),
+            content: content || '',
+            file_name: fileName || null,
+            file_type: fileName ? guessMimeType(fileName) : null,
+            is_visible: 1,
+            has_file: fileName ? 1 : 0,
+            is_preset: 0
+        };
+    }));
 
-    res.json({ message: 'OK', file_name: fileName });
+    res.json({ message: 'OK', file_name: fileName, lectures: createdLectures });
 });
 
 app.put('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
@@ -2067,8 +2080,8 @@ app.put('/api/teacher/lectures/:id', requireTeacher, async (req, res) => {
         return res.status(400).json({ message: 'Название обязательно' });
     }
 
-    if (fileData) {
-        fileName = saveBase64ToDir(LECTURES_DIR, fileName || 'lecture', fileData);
+        if (fileData) {
+        fileName = await saveBase64ToDir(LECTURES_DIR, fileName || 'lecture', fileData);
     }
 
     if ((!content || !String(content).trim()) && !fileName) {
@@ -2968,13 +2981,13 @@ app.get('/api/activities/:id/photos', requireStudent, async (req, res) => {
 });
 
 // Нормализация файла для активностей (с сохранением на диск в tasks/)
-function resolveActivityFile(body) {
+async function resolveActivityFile(body) {
     const rawFileName = body.fileName ?? body.file_name ?? body.serverFileName ?? null;
     const rawFileData = body.fileData ?? body.file_data ?? null;
     const rawFileType = body.fileType ?? body.file_type ?? null;
 
     if (rawFileData) {
-        const savedName = saveBase64ToDir(TASKS_DIR, rawFileName || 'task_file', rawFileData);
+        const savedName = await saveBase64ToDir(TASKS_DIR, rawFileName || 'task_file', rawFileData);
         return {
             finalFileData: null,
             finalFileName: savedName,
@@ -3031,7 +3044,7 @@ app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
             .json({ message: 'Выберите хотя бы одну группу' });
     }
 
-    const fileInfo = resolveActivityFile(body);
+      const fileInfo = await resolveActivityFile(body);
     if (fileInfo.error) {
         return res.status(400).json({ message: fileInfo.error });
     }
@@ -3062,7 +3075,7 @@ app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
         parsed.push([c, s]);
     }
 
-    for (const [c, s] of parsed) {
+    const createdActivities = await Promise.all(parsed.map(async ([c, s]) => {
         const result = await db.execute({
             sql: `
                 INSERT INTO activities
@@ -3120,9 +3133,26 @@ app.post('/api/teacher/activities', requireTeacher, async (req, res) => {
                 })
             );
         }
-    }
 
-    res.json({ message: 'OK' });
+        return {
+            id: actId,
+            course: c,
+            semester: s,
+            type,
+            title,
+            description: description || '',
+            xp: Number(xp) || 10,
+            file_name: fileInfo.finalFileName,
+            file_type: fileInfo.finalFileType,
+            time_limit: time_limit ? Number(time_limit) : null,
+            correct_answer: type === 'custom' ? (correct_answer || null) : null,
+            is_visible: 1,
+            is_deleted: 0,
+            is_preset: 0
+        };
+    }));
+
+    res.json({ message: 'OK', activities: createdActivities });
 });
 
 app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
@@ -3175,7 +3205,7 @@ app.put('/api/teacher/activities/:id', requireTeacher, async (req, res) => {
             .json({ message: 'Шифры доступны только для группы 3.1' });
     }
 
-    const fileInfo = resolveActivityFile(body);
+      const fileInfo = await resolveActivityFile(body);
     if (fileInfo.error) {
         return res.status(400).json({ message: fileInfo.error });
     }

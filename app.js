@@ -254,8 +254,8 @@ function saveNotes(notes) {
     try { localStorage.setItem(notesKey(), JSON.stringify(notes)); } catch (e) {}
 }
 
-// 🔧 NEW (П.10): возврат к открытой карточке
-function openActivityCard(id) {
+function openActivityCard(id, fromScenarioId = null) {
+    _currentScenarioId = fromScenarioId ? Number(fromScenarioId) : null;
     state._returnScrollY = window.scrollY || 0;
     state._returnActivityId = Number(id) || null;
     navigate('activity', { id });
@@ -1980,12 +1980,13 @@ function renderActivityGrid() {
 function renderActivityPage() {
     return `
         <div class="page-wrap fade-in" style="max-width: 960px;">
-            ${_currentScenarioId ? `<button onclick="openScenarioById(${_currentScenarioId})" class="btn btn-secondary btn-sm mb-4">
-                <i class="fas fa-arrow-left"></i> Назад к занятию
-            </button>` : ''}
-            <button onclick="navigate('materials')" class="btn btn-ghost btn-sm mb-4">
-                <i class="fas fa-arrow-left"></i> Назад к материалам
-            </button>
+            ${_currentScenarioId
+                ? `<button onclick="openScenarioById(${_currentScenarioId})" class="btn btn-secondary btn-sm mb-4">
+                       <i class="fas fa-arrow-left"></i> Назад к занятию
+                   </button>`
+                : `<button onclick="navigate('materials')" class="btn btn-ghost btn-sm mb-4">
+                       <i class="fas fa-arrow-left"></i> Назад к материалам
+                   </button>`}
             <div id="activityContent">
                 <div class="panel">
                     <div class="panel-body">
@@ -2913,9 +2914,8 @@ async function openScenarioLecture(scenarioId, lectureId) {
 }
 
 function openScenarioActivity(scenarioId, activityId) {
-    _currentScenarioId = scenarioId;
     document.getElementById('scenarioPublicModal')?.remove();
-    openActivityCard(activityId);
+    openActivityCard(activityId, scenarioId);
 }
 
 // ============ РЕЙТИНГ ============
@@ -4072,6 +4072,7 @@ async function cleanupGroup(group) {
 
 // ============ НАВИГАЦИЯ И ЯДРО ============
 function navigate(page, params = {}, opts = {}) {
+    if (page !== 'activity') _currentScenarioId = null;
     state.currentPage = page;
     if (params && params.id) {
         if (state.activityId !== params.id) {
