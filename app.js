@@ -396,7 +396,9 @@ const TYPE_CONFIG = {
     cipher: { label: 'Шифры', icon: 'fa-key', bg: 'bg-peach-50', border: 'border-peach-200', text: 'text-peach-700', iconBg: 'bg-peach-100', badge: 'badge-rose' },
     quiz:   { label: 'Квиз',   icon: 'fa-question', bg: 'bg-blush-50', border: 'border-blush-200', text: 'text-blush-700', iconBg: 'bg-blush-100', badge: 'badge-rose' },
     game:   { label: 'Своя игра', icon: 'fa-dice', bg: 'bg-sand-200', border: 'border-sand-300', text: 'text-ink', iconBg: 'bg-sand-300', badge: 'badge-neutral' },
-    test:   { label: 'Тест',   icon: 'fa-square-check', bg: 'bg-peach-100', border: 'border-peach-300', text: 'text-peach-700', iconBg: 'bg-peach-200', badge: 'badge-mint' }
+    test:   { label: 'Тест',   icon: 'fa-square-check', bg: 'bg-peach-100', border: 'border-peach-300', text: 'text-peach-700', iconBg: 'bg-peach-200', badge: 'badge-mint' },
+    // 🔧 NEW: тип для наград за сценарий в истории XP
+    scenario: { label: 'Занятие', icon: 'fa-calendar-check', bg: 'bg-lav-50', border: 'border-lav-200', text: 'text-lav-700', iconBg: 'bg-lav-100', badge: 'badge-lav' }
 };
 
 const MONTH_NAMES_RU = [
@@ -445,6 +447,11 @@ function injectCustomStyles() {
         .journal-mark { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; border-radius: 6px; background: #d1fae5; color: #065f46; font-weight: 800; font-size: 13px; padding: 0 4px; }
         .journal-mark-absent { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; border-radius: 6px; background: #fee2e2; color: #b91c1c; font-weight: 800; font-size: 13px; }
         .journal-mark-empty { color: #d1d5db; font-weight: 700; }
+
+        /* 🔧 NEW: колонка итоговой оценки в журнале */
+        .journal-col-grade { width: 86px; text-align: center !important; background: #fdf2f8 !important; }
+        .journal-grade { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 28px; border-radius: 8px; background: #fce7f3; color: #be185d; font-weight: 800; font-size: 14px; padding: 0 8px; }
+
         .submission-card { background: #fff; border-radius: 16px; border: 1px solid var(--line, #e5e7eb); overflow: hidden; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.03); }
         .submission-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line, #e5e7eb); flex-wrap: wrap; }
         .submission-card-body { padding: 16px 18px; }
@@ -524,6 +531,10 @@ function injectCustomStyles() {
                 row-gap: 8px;
             }
         }
+
+        /* 🔧 NEW: скрытие панели заметок в модалке лекции */
+        .lecture-notes-panel.is-hidden { display: none !important; }
+        .lecture-modal-grid.notes-hidden { grid-template-columns: 1fr !important; }
     `;
     document.head.appendChild(style);
 }
@@ -1311,6 +1322,15 @@ async function loadMaterials() {
 // 🔧 NEW (III.A): план подготовки к следующей паре (данные преподавателя)
 function renderPrepPlan() {
     const plan = state._prepPlan;
+
+    // 🔧 скрываем план, если его дата уже прошла
+    if (plan && plan.date) {
+        const planDate = String(plan.date).slice(0, 10);
+        if (planDate < todayISO()) {
+            return '';
+        }
+    }
+
     if (!plan || !Array.isArray(plan.steps) || !plan.steps.length) {
         return `
         <div class="prep-plan">
@@ -1369,6 +1389,7 @@ function renderStudentScenarios(scenarios) {
 
     const now = Date.now();
     const items = scenarios.map(sc => {
+        const accepted = !!sc.accepted_at;
         let status = 'active';
         if (Number(sc.completed) === 1) status = 'completed';
         else if (!sc.accepted_at) status = 'new';
@@ -1393,8 +1414,12 @@ function renderStudentScenarios(scenarios) {
             expired: 'var(--coral-500)'
         }[status];
 
+        const clickAction = accepted
+            ? `openScenarioById(${sc.id})`
+            : `acceptScenario(${sc.id})`;
+
         return `
-            <div class="prep-step" style="cursor:pointer;" onclick="openScenarioById(${sc.id})">
+            <div class="prep-step" style="cursor:pointer;" onclick="${clickAction}">
                 <div class="prep-step-icon"><i class="fas fa-calendar-check" style="color:${color};"></i></div>
                 <div class="prep-step-main">
                     <div class="prep-step-title">Занятие ${escapeHtml(formatLessonDate(sc.date))}</div>
@@ -1404,9 +1429,13 @@ function renderStudentScenarios(scenarios) {
                         ${sc.deadline ? `<span><i class="fas fa-hourglass-half"></i> до ${escapeHtml(formatDate(sc.deadline))}</span>` : ''}
                     </div>
                 </div>
-                <button class="prep-step-action" onclick="event.stopPropagation(); openScenarioById(${sc.id})">
-                    Открыть <i class="fas fa-arrow-right"></i>
-                </button>
+                ${accepted
+                    ? `<button class="prep-step-action" onclick="event.stopPropagation(); openScenarioById(${sc.id})">
+                           Открыть <i class="fas fa-arrow-right"></i>
+                       </button>`
+                    : `<button class="prep-step-action" onclick="event.stopPropagation(); acceptScenario(${sc.id})">
+                           Принял <i class="fas fa-check"></i>
+                       </button>`}
             </div>`;
     }).join('');
 
@@ -1536,6 +1565,12 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
                 <i class="fas fa-external-link-alt"></i> Открыть
             </a>` : '';
 
+    const notesToggleBtn = `
+        <button id="lectureNotesToggle" onclick="toggleLectureNotes()" class="btn btn-secondary btn-sm" title="Показать/скрыть заметки">
+            <i class="fas fa-columns"></i>
+            <span class="hidden sm:inline">Заметки</span>
+        </button>`;
+
     const noteBtn = `
         <button onclick="openNoteModal()" class="btn btn-secondary btn-sm" title="Заметка на полях">
             <i class="fas fa-note-sticky"></i>
@@ -1548,6 +1583,7 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
                 <div class="modal-header">
                     <h2 class="truncate" style="margin:0;">${escapeHtml(title)}</h2>
                     <div class="flex items-center gap-2 shrink-0">
+                        ${notesToggleBtn}
                         ${noteBtn}
                         ${actionsHtml}
                         <button onclick="closeLectureModal()" class="btn-icon" title="Закрыть">
@@ -1559,10 +1595,15 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
                     <div class="lecture-main-col">
                         ${bodyHtml}
                     </div>
-                    <aside class="lecture-notes-panel">
+                    <aside class="lecture-notes-panel" id="lectureNotesPanel">
                         <div class="lecture-notes-head">
                             <span><i class="fas fa-note-sticky" style="color:var(--rose-400);"></i> Заметки</span>
-                            <button type="button" class="btn btn-secondary btn-sm" onclick="openNoteModal()">+</button>
+                            <div class="flex gap-1">
+                                <button type="button" class="btn btn-secondary btn-sm" onclick="openNoteModal()" title="Новая заметка">+</button>
+                                <button type="button" class="btn-icon" onclick="toggleLectureNotes()" title="Скрыть заметки">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
                         </div>
                         <div class="lecture-notes-list" id="lectureNotesList">
                             <div class="text-xs text-mute">Загрузка…</div>
@@ -1589,8 +1630,35 @@ function showLectureModal(title, fileUrl, textContent, fileName) {
     `;
 
     document.body.appendChild(modal);
+
+    // 🔧 на телефоне панель заметок по умолчанию скрыта
+    if (window.innerWidth <= 900) {
+        const panel = document.getElementById('lectureNotesPanel');
+        const grid = modal.querySelector('.lecture-modal-grid');
+        if (panel) panel.classList.add('is-hidden');
+        if (grid) {
+            grid.classList.add('notes-hidden');
+            grid.style.gridTemplateColumns = '1fr';
+        }
+    }
+
     if (fileUrl && isPdf) renderPdfInModal(fileUrl);
     loadLectureNotes();
+}
+
+// 🔧 NEW: скрыть/показать панель заметок в модалке лекции
+function toggleLectureNotes() {
+    const panel = document.getElementById('lectureNotesPanel');
+    const grid = document.querySelector('.lecture-modal-grid');
+    if (!panel) return;
+
+    const willHide = !panel.classList.contains('is-hidden');
+    panel.classList.toggle('is-hidden', willHide);
+
+    if (grid) {
+        grid.classList.toggle('notes-hidden', willHide);
+        grid.style.gridTemplateColumns = willHide ? '1fr' : '';
+    }
 }
 
 // 🔧 NEW (III.C): загрузка заметок для текущей лекции
@@ -3274,6 +3342,10 @@ function renderJournalTable(group) {
             }).join('')
         ).join('');
 
+        // 🔧 NEW: итоговая оценка 1–10
+        const rawGrade = Number(s.grade);
+        const finalGrade = Math.min(10, Math.max(1, Number.isFinite(rawGrade) && rawGrade > 0 ? rawGrade : 1));
+
         return `
             <tr>
                 <td class="journal-col-num">${i + 1}</td>
@@ -3285,6 +3357,9 @@ function renderJournalTable(group) {
                     </button>
                 </td>
                 ${cellsHtml}
+                <td class="journal-col-grade" title="Итоговая оценка (${finalGrade} из 10)">
+                    <span class="journal-grade">${finalGrade}</span>
+                </td>
             </tr>`;
     }).join('');
 
@@ -3297,13 +3372,14 @@ function renderJournalTable(group) {
                             <th rowspan="2" class="journal-col-num">№</th>
                             <th rowspan="2" class="journal-col-name">Фамилия, имя обучающегося</th>
                             ${monthHeaders}
+                            <th rowspan="2" class="journal-col-grade">Оценка</th>
                         </tr>
                         <tr class="journal-head-dates">
                             ${dateHeaders}
                         </tr>
                     </thead>
                     <tbody>
-                        ${rowsHtml || `<tr><td colspan="${2 + lessons.length}" class="text-mute text-center" style="padding:24px;">Студентов нет</td></tr>`}
+                        ${rowsHtml || `<tr><td colspan="${3 + lessons.length}" class="text-mute text-center" style="padding:24px;">Студентов нет</td></tr>`}
                     </tbody>
                 </table>
             </div>`
@@ -4494,9 +4570,22 @@ async function initApp() {
         ''
     );
 
-    // 🔧 NEW (5.8): открыть сценарий по QR/ссылке
+    // 🔧 NEW: сценарий по QR/ссылке — окно только после принятия
     const sid = getScenarioIdFromLocation();
-    if (sid) openScenarioById(sid);
+    if (sid) {
+        const sidNum = Number(sid);
+        if (state.isAuthenticated && state.role === 'student') {
+            const res = await api(`/api/scenario/${sidNum}`);
+            const accepted = !!(res.ok && res.data?.progress?.accepted);
+            if (accepted) {
+                openScenarioById(sidNum);
+            } else if (state.currentPage !== 'materials') {
+                navigate('materials', {}, { replace: true });
+            }
+        } else {
+            openScenarioById(sidNum);
+        }
+    }
 }
 
 if (document.readyState === 'loading') {

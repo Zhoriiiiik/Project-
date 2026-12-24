@@ -204,7 +204,7 @@ function rateLimit(name, max, windowMs) {
 }
 
 // ============ XP И БАЛЛЫ — РАЗВЯЗАНЫ ============
-// XP = только активности (earned_xp из completions)
+// XP = только активности (earned_xp из completions) + награды сценариев (scenario_awards)
 // Баллы = только журнал (points из journal_entries)
 // Оценка = floor(баллы / 10), минимум 0, максимум 10
 function calcLinkedXP(activityXP) {
@@ -273,10 +273,84 @@ function optionsSeed(questionId, userId) {
 
 async function getStudentActivityXP(studentId) {
     const { rows } = await db.execute({
-        sql: 'SELECT COALESCE(SUM(earned_xp), 0) AS xp FROM completions WHERE student_id = ?',
-        args: [studentId]
+        sql: `
+            SELECT
+                COALESCE((SELECT SUM(earned_xp) FROM completions WHERE student_id = ?), 0)
+              + COALESCE((SELECT SUM(xp) FROM scenario_awards WHERE student_id = ?), 0) AS xp
+        `,
+        args: [studentId, studentId]
     });
     return Number(rows[0]?.xp || 0);
+}
+
+// 🔧 NEW: проверить, выполнен ли сценарий, и начислить его XP один раз
+async function checkAndAwardScenario(scenarioId, studentId) {
+    try {
+        const scId = Number(scenarioId);
+        const stId = Number(studentId);
+        if (!scId || !stId) return false;
+
+        const { rows: scRows } = await db.execute({
+            sql: 'SELECT * FROM scenarios WHERE id = ?',
+            args: [scId]
+        });
+        const sc = scRows[0];
+        if (!sc) return false;
+
+        const { rows: accRows } = await db.execute({
+            sql: 'SELECT * FROM scenario_acceptances WHERE scenario_id = ? AND student_id = ?',
+            args: [scId, stId]
+        });
+        const acc = accRows[0];
+        if (!acc) return false;
+
+        if (sc.lecture_id && !acc.lecture_opened_at) return false;
+
+        if (sc.test_id) {
+            const { rows: tc } = await db.execute({
+                sql: 'SELECT checked FROM completions WHERE student_id = ? AND activity_id = ?',
+                args: [stId, sc.test_id]
+            });
+            if (!tc[0] || Number(tc[0].checked) !== 1) return false;
+        }
+
+        if (sc.task_id) {
+            const { rows: tc } = await db.execute({
+                sql: 'SELECT 1 FROM completions WHERE student_id = ? AND activity_id = ? LIMIT 1',
+                args: [stId, sc.task_id]
+            });
+            if (!tc.length) return false;
+        }
+
+        const xp = Math.max(0, Number(sc.xp) || 0);
+        if (xp > 0) {
+            await db.execute({
+                sql: `INSERT OR IGNORE INTO scenario_awards (scenario_id, student_id, xp)
+                      VALUES (?, ?, ?)`,
+                args: [scId, stId, xp]
+            });
+        }
+        return true;
+    } catch (e) {
+        console.error('checkAndAwardScenario error:', e);
+        return false;
+    }
+}
+
+async function checkScenariosForActivity(studentId, activityId, groupLabel) {
+    try {
+        if (!studentId || !activityId || !groupLabel) return;
+        const { rows } = await db.execute({
+            sql: `SELECT id FROM scenarios
+                  WHERE group_label = ? AND (test_id = ? OR task_id = ?)`,
+            args: [groupLabel, activityId, activityId]
+        });
+        for (const r of rows) {
+            await checkAndAwardScenario(r.id, studentId);
+        }
+    } catch (e) {
+        console.error('checkScenariosForActivity error:', e);
+    }
 }
 
 async function ensureTeacherExists() {
@@ -433,6 +507,24 @@ async function ensureJournalTable() {
                     UNIQUE(scenario_id, student_id)
                 )
             `,
+            args: []
+        },
+        // 🔧 NEW: награда XP за полностью пройденный сценарий
+        {
+            sql: `
+                CREATE TABLE IF NOT EXISTS scenario_awards (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scenario_id INTEGER NOT NULL,
+                    student_id INTEGER NOT NULL,
+                    xp INTEGER NOT NULL DEFAULT 0,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(scenario_id, student_id)
+                )
+            `,
+            args: []
+        },
+        {
+            sql: 'CREATE INDEX IF NOT EXISTS idx_scenario_awards_student ON scenario_awards(student_id)',
             args: []
         }
     ]);
@@ -1047,8 +1139,12 @@ app.get('/api/auth/me', async (req, res) => {
                 args: [userId]
             },
             {
-                sql: 'SELECT COALESCE(SUM(earned_xp), 0) AS xp FROM completions WHERE student_id = ?',
-                args: [userId]
+                sql: `
+                    SELECT
+                        COALESCE((SELECT SUM(earned_xp) FROM completions WHERE student_id = ?), 0)
+                      + COALESCE((SELECT SUM(xp) FROM scenario_awards WHERE student_id = ?), 0) AS xp
+                `,
+                args: [userId, userId]
             }
         ]);
 
@@ -1091,7 +1187,8 @@ app.get('/api/profile', requireStudent, async (req, res) => {
                 s.semester,
                 s.group_label,
                 s.registration_date,
-                COALESCE(SUM(c.earned_xp), 0) AS experience
+                COALESCE(SUM(c.earned_xp), 0)
+                + COALESCE((SELECT SUM(sa.xp) FROM scenario_awards sa WHERE sa.student_id = s.id), 0) AS experience
             FROM students s
             LEFT JOIN completions c ON c.student_id = s.id
             WHERE s.id = ?
@@ -1113,25 +1210,37 @@ app.get('/api/profile', requireStudent, async (req, res) => {
 
 // История начислений опыта (XP) для личного кабинета студента
 app.get('/api/profile/xp-history', requireStudent, async (req, res) => {
-    const { rows } = await db.execute({
-        sql: `
-            SELECT
-                c.activity_id,
-                c.completed_at,
-                c.earned_xp,
-                c.checked,
-                a.title,
-                a.type,
-                a.xp AS max_xp
-            FROM completions c
-            JOIN activities a ON a.id = c.activity_id
-            WHERE c.student_id = ?
-            ORDER BY c.completed_at DESC
-        `,
-        args: [req.userId]
-    });
+    const [compRes, awardRes] = await db.batch([
+        {
+            sql: `
+                SELECT
+                    c.activity_id,
+                    c.completed_at,
+                    c.earned_xp,
+                    c.checked,
+                    a.title,
+                    a.type,
+                    a.xp AS max_xp
+                FROM completions c
+                JOIN activities a ON a.id = c.activity_id
+                WHERE c.student_id = ?
+                ORDER BY c.completed_at DESC
+            `,
+            args: [req.userId]
+        },
+        {
+            sql: `
+                SELECT sa.scenario_id, sa.xp, sa.created_at, s.date AS scenario_date
+                FROM scenario_awards sa
+                JOIN scenarios s ON s.id = sa.scenario_id
+                WHERE sa.student_id = ?
+                ORDER BY sa.created_at DESC
+            `,
+            args: [req.userId]
+        }
+    ]);
 
-    const items = rows.map(r => {
+    const items = compRes.rows.map(r => {
         const checked = Number(r.checked) || 0;
         const earnedXP = Number(r.earned_xp) || 0;
         let status;
@@ -1157,6 +1266,21 @@ app.get('/api/profile/xp-history', requireStudent, async (req, res) => {
         };
     });
 
+    for (const a of awardRes.rows) {
+        items.push({
+            activity_id: null,
+            scenario_id: a.scenario_id,
+            title: `Занятие ${a.scenario_date || ''}`.trim(),
+            type: 'scenario',
+            completed_at: a.created_at,
+            earned_xp: Number(a.xp) || 0,
+            max_xp: Number(a.xp) || 0,
+            checked: 1,
+            status: 'completed'
+        });
+    }
+
+    items.sort((a, b) => String(b.completed_at || '').localeCompare(String(a.completed_at || '')));
     res.json({ items });
 });
 
@@ -1642,8 +1766,12 @@ app.get('/api/profile/journal', requireStudent, async (req, res) => {
             args: [req.userId]
         },
         {
-            sql: 'SELECT COALESCE(SUM(earned_xp), 0) AS xp FROM completions WHERE student_id = ?',
-            args: [req.userId]
+            sql: `
+                SELECT
+                    COALESCE((SELECT SUM(earned_xp) FROM completions WHERE student_id = ?), 0)
+                  + COALESCE((SELECT SUM(xp) FROM scenario_awards WHERE student_id = ?), 0) AS xp
+            `,
+            args: [req.userId, req.userId]
         }
     ]);
 
@@ -2229,6 +2357,10 @@ app.get('/api/scenario/:id', async (req, res) => {
                 (!sc.test_id || testDone) &&
                 (!sc.task_id || taskDone);
 
+            if (allDone) {
+                await checkAndAwardScenario(id, userId);
+            }
+
             progress = {
                 accepted,
                 accepted_at: acc[0]?.accepted_at || null,
@@ -2494,6 +2626,7 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
 
     const alreadyDone = rows.length > 0;
     const existingChecked = alreadyDone ? Number(rows[0].checked) || 0 : 0;
+    const groupLabel = `${act.course}-${act.semester}`;
 
     // ---------- CUSTOM: отправка на проверку преподавателю ----------
     if (act.type === 'custom') {
@@ -2517,6 +2650,7 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
 
         if (alreadyDone) {
             if (existingChecked === 1) {
+                await checkScenariosForActivity(req.userId, act.id, groupLabel);
                 return res.json({ message: 'OK', already: true, status: 'completed' });
             }
 
@@ -2535,6 +2669,7 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
                           WHERE student_id = ? AND activity_id = ?`,
                     args: [String(answer).trim(), explanationText || null, req.userId, act.id]
                 });
+                await checkScenariosForActivity(req.userId, act.id, groupLabel);
                 return res.json({ message: 'OK', pending: true, status: 'pending', updated: true });
             }
 
@@ -2549,6 +2684,7 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
                       WHERE student_id = ? AND activity_id = ?`,
                 args: [String(answer).trim(), explanationText || null, req.userId, act.id]
             });
+            await checkScenariosForActivity(req.userId, act.id, groupLabel);
             return res.json({ message: 'OK', pending: true, status: 'pending' });
         }
 
@@ -2567,11 +2703,14 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
             });
             const curChecked = r2[0] ? Number(r2[0].checked) || 0 : 0;
             if (curChecked === 1) {
+                await checkScenariosForActivity(req.userId, act.id, groupLabel);
                 return res.json({ message: 'OK', already: true, status: 'completed' });
             }
+            await checkScenariosForActivity(req.userId, act.id, groupLabel);
             return res.json({ message: 'OK', already: true, status: 'pending' });
         }
 
+        await checkScenariosForActivity(req.userId, act.id, groupLabel);
         return res.json({ message: 'OK', pending: true, status: 'pending' });
     }
 
@@ -2726,6 +2865,7 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
         }
 
         if (alreadyDone) {
+            await checkScenariosForActivity(req.userId, act.id, groupLabel);
             return res.json({
                 message: 'OK',
                 xp: 0,
@@ -2742,6 +2882,8 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
         });
 
         const inserted = Number(insRes.rowsAffected) > 0;
+
+        await checkScenariosForActivity(req.userId, act.id, groupLabel);
 
         return res.json({
             message: 'OK',
@@ -2763,6 +2905,8 @@ app.post('/api/activities/:id/complete', requireStudent, async (req, res) => {
     });
 
     const inserted = Number(insRes.rowsAffected) > 0;
+
+    await checkScenariosForActivity(req.userId, act.id, groupLabel);
 
     res.json({
         message: 'OK',
@@ -3277,6 +3421,7 @@ app.post('/api/scenario/:id/accept', requireStudent, async (req, res) => {
         sql: 'INSERT OR IGNORE INTO scenario_acceptances (scenario_id, student_id) VALUES (?, ?)',
         args: [id, req.userId]
     });
+    await checkAndAwardScenario(id, req.userId);
     res.json({ message: 'OK', accepted: true });
 });
 
@@ -3289,6 +3434,7 @@ app.post('/api/scenario/:id/lecture-opened', requireStudent, async (req, res) =>
               WHERE scenario_id = ? AND student_id = ? AND lecture_opened_at IS NULL`,
         args: [id, req.userId]
     });
+    await checkAndAwardScenario(id, req.userId);
     res.json({ message: 'OK' });
 });
 
@@ -3326,6 +3472,7 @@ app.delete('/api/teacher/scenarios/:id', requireTeacher, async (req, res) => {
     ]);
     res.json({ message: 'OK' });
 });
+
 // 🔧 NEW: редактировать сценарий
 app.put('/api/teacher/scenarios/:id', requireTeacher, async (req, res) => {
     try {
@@ -3685,7 +3832,8 @@ app.get('/api/leaderboard', requireStudent, async (req, res) => {
             SELECT
                 s.id,
                 s.username,
-                COALESCE((SELECT SUM(c.earned_xp) FROM completions c WHERE c.student_id = s.id), 0) AS activity_xp,
+                COALESCE((SELECT SUM(c.earned_xp) FROM completions c WHERE c.student_id = s.id), 0)
+                + COALESCE((SELECT SUM(sa.xp) FROM scenario_awards sa WHERE sa.student_id = s.id), 0) AS activity_xp,
                 COALESCE((SELECT SUM(j.points) FROM journal_entries j WHERE j.student_id = s.id), 0) AS journal_points
             FROM students s
             WHERE s.group_label = ?
@@ -3719,7 +3867,8 @@ app.get('/api/teacher/leaderboard/:group', requireTeacher, async (req, res) => {
             SELECT
                 s.id,
                 s.username,
-                COALESCE((SELECT SUM(c.earned_xp) FROM completions c WHERE c.student_id = s.id), 0) AS activity_xp,
+                COALESCE((SELECT SUM(c.earned_xp) FROM completions c WHERE c.student_id = s.id), 0)
+                + COALESCE((SELECT SUM(sa.xp) FROM scenario_awards sa WHERE sa.student_id = s.id), 0) AS activity_xp,
                 COALESCE((SELECT SUM(j.points) FROM journal_entries j WHERE j.student_id = s.id), 0) AS journal_points
             FROM students s
             WHERE s.group_label = ?
