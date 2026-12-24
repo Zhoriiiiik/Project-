@@ -2324,7 +2324,7 @@ async function loadActivity() {
         startEditCountdown();
     }
 
-    // 🔧 FIX (П.13): восстановление черновика и подписка на изменения для теста/квиза
+  // 🔧 FIX (П.13): восстановление черновика и подписка на изменения для теста/квиза
     if (isTest) {
         const questions = data.questions || [];
         const draft = loadTestDraft();
@@ -3357,8 +3357,12 @@ function renderJournalTable(group) {
                     </button>
                 </td>
                 ${cellsHtml}
-                <td class="journal-col-grade" title="Итоговая оценка (${finalGrade} из 10)">
-                    <span class="journal-grade">${finalGrade}</span>
+                <td class="journal-col-grade" title="Итоговая оценка (${finalGrade} из 10)"
+                    style="background: var(--surface-1); color: var(--ink);">
+                    <span class="journal-grade"
+                          style="background: var(--rose-100); color: var(--rose-600); border: 1px solid var(--rose-200); border-radius: 999px; padding: 2px 10px; font-weight: 700; display: inline-block; min-width: 28px; text-align: center;">
+                        ${finalGrade}
+                    </span>
                 </td>
             </tr>`;
     }).join('');
@@ -3372,7 +3376,8 @@ function renderJournalTable(group) {
                             <th rowspan="2" class="journal-col-num">№</th>
                             <th rowspan="2" class="journal-col-name">Фамилия, имя обучающегося</th>
                             ${monthHeaders}
-                            <th rowspan="2" class="journal-col-grade">Оценка</th>
+                            <th rowspan="2" class="journal-col-grade"
+                                style="background: var(--surface-1); color: var(--ink);">Оценка</th>
                         </tr>
                         <tr class="journal-head-dates">
                             ${dateHeaders}
