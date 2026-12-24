@@ -3358,9 +3358,9 @@ function renderJournalTable(group) {
                 </td>
                 ${cellsHtml}
                 <td class="journal-col-grade" title="Итоговая оценка (${finalGrade} из 10)"
-                    style="background: var(--surface-1); color: var(--ink);">
+                    style="background: var(--surface-1) !important; color: var(--ink) !important;">
                     <span class="journal-grade"
-                          style="background: var(--rose-100); color: var(--rose-600); border: 1px solid var(--rose-200); border-radius: 999px; padding: 2px 10px; font-weight: 700; display: inline-block; min-width: 28px; text-align: center;">
+                          style="background: var(--rose-100) !important; color: var(--rose-600) !important; border: 1px solid var(--rose-200) !important; border-radius: 999px; padding: 2px 10px; font-weight: 700; display: inline-block; min-width: 28px; text-align: center;">
                         ${finalGrade}
                     </span>
                 </td>
@@ -3377,7 +3377,7 @@ function renderJournalTable(group) {
                             <th rowspan="2" class="journal-col-name">Фамилия, имя обучающегося</th>
                             ${monthHeaders}
                             <th rowspan="2" class="journal-col-grade"
-                                style="background: var(--surface-1); color: var(--ink);">Оценка</th>
+                                style="background: var(--surface-1) !important; color: var(--ink) !important;">Оценка</th>
                         </tr>
                         <tr class="journal-head-dates">
                             ${dateHeaders}
